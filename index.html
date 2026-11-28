@@ -70,6 +70,10 @@ input:focus{outline:none;border-color:var(--accent)}
 .row{border-top:1px solid #d6dce2}
 .row input{border:none;background:transparent;font:inherit;font-size:16px;padding:0 8px;width:100%;min-width:0;color:var(--ink)}
 .row input:focus{outline:2px solid var(--accent);outline-offset:-2px;background:#fff}
+.matc{display:flex;align-items:center;min-width:0}
+.matc input[data-k=mat]{flex:1 1 auto}
+.matc input[data-k=pris]{flex:0 0 5.2em;width:5.2em;text-align:right;font-size:13px;color:var(--muted);padding:0 6px 0 2px}
+.matc input[data-k=pris]:not(:placeholder-shown){color:#1e5b2e;font-weight:600}
 .q{display:flex;align-items:center;justify-content:center;gap:3px;padding:0 3px}
 .q button{flex:0 0 auto;border:1.5px solid var(--line);background:#fff;border-radius:7px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0;color:var(--ink)}
 .q input{text-align:center;padding:0;font-weight:600}
@@ -109,6 +113,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
   .f input{padding:7px 8px}
   .f input[type=date]{font-size:14px;padding:6px 4px}
   .row input{font-size:15px;padding:0 5px}
+  .matc input[data-k=pris]{flex-basis:4.4em;width:4.4em;font-size:11px;padding:0 3px 0 0}
   .thead div{padding:6px 6px;font-size:10px}
   .actions button{padding:10px 11px;font-size:14px}
 }
@@ -163,7 +168,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
       <span>Skriv med pennen i felterne – fingeren bruges til at taste.</span>
     </div>
     <div class="table" id="table">
-      <div class="thead"><div>Fejl / udført arbejde</div><div>Materialer</div><div style="text-align:center">Antal</div></div>
+      <div class="thead"><div>Fejl / udført arbejde</div><div>Materialer <span style="font-weight:400;text-transform:none">· kr/stk ekskl. moms</span></div><div style="text-align:center">Antal</div></div>
       <div class="rows" id="rows"><canvas id="ink"></canvas></div>
     </div>
   </div>
@@ -209,7 +214,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.3.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;                              // advarsel når en åben seddel er ældre end dette
@@ -395,7 +400,7 @@ function newNote(){
   return { v:1, id: uuid(), nr: null, status:'aaben', afventer:false,
     created: nowIso(), createdBy: cfg.name, updated: nowIso(), updatedBy: cfg.name, contentRev: 1,
     fields: { kunde:'', model:'', serienr:'', sagsnr:'', dato: today(), tid:'' },
-    rows: Array.from({length: ROWS}, () => ({ fejl:'', mat:'', antal:'' })),
+    rows: Array.from({length: ROWS}, () => ({ fejl:'', mat:'', antal:'', pris:'' })),
     strokes: [], log: [{ t: nowIso(), by: cfg.name, a: 'oprettet' }],
     pdfPath: null, pdfStamp: null };
 }
@@ -471,13 +476,16 @@ function renderPage(n){
   g.strokeStyle = '#8b97a3'; g.lineWidth = 2;
   [COLX[1], COLX[2]].forEach(x => { g.beginPath(); g.moveTo(x,0); g.lineTo(x,LH); g.stroke(); });
   g.fillStyle = '#4a5560'; g.font = '600 24px system-ui, sans-serif'; g.textBaseline = 'middle';
-  ['Fejl / udført arbejde','Materialer','Antal'].forEach((t,i) => g.fillText(t, COLX[i]+14, headH/2));
+  ['Fejl / udført arbejde','Materialer · kr/stk ekskl. moms','Antal'].forEach((t,i) => g.fillText(fitText(g, t, COLX[i+1]-COLX[i]-24, 24, 15, 600), COLX[i]+14, headH/2));
   if (!blank){
     g.fillStyle = '#1b1f24';
     n.rows.forEach((r,i) => {
       const yc = headH + (i+0.5)*ROW_H;
       if (r.fejl) g.fillText(fitText(g, r.fejl, COLX[1]-COLX[0]-24, 28, 16, 400), COLX[0]+12, yc);
-      if (r.mat) g.fillText(fitText(g, r.mat, COLX[2]-COLX[1]-24, 28, 16, 400), COLX[1]+12, yc);
+      let matW = COLX[2]-COLX[1]-24;
+      if (r.pris){ g.font = '400 22px system-ui, sans-serif'; const pt = r.pris + ' kr'; const pw = g.measureText(pt).width;
+        g.fillStyle = '#4a5560'; g.textAlign = 'right'; g.fillText(pt, COLX[2]-10, yc); g.textAlign = 'left'; g.fillStyle = '#1b1f24'; matW -= pw + 14; }
+      if (r.mat) g.fillText(fitText(g, r.mat, matW, 28, 16, 400), COLX[1]+12, yc);
       if (r.antal){ g.textAlign = 'center'; g.font = '600 32px system-ui, sans-serif'; g.fillText(r.antal, (COLX[2]+COLX[3])/2, yc); g.textAlign = 'left'; }
     });
     g.save(); g.translate(0, headH); n.strokes.forEach(st => drawStroke(g, st)); g.restore();
@@ -602,26 +610,28 @@ const Sync = {
     if (Editor.cur && Editor.cur.id === id) Object.assign(Editor.cur, patch), Editor.renderHead();
   },
   /* Månedsfil med timer pr. medarbejder: Timer/ÅÅÅÅ-MM måned.txt
-     Tæller færdigmeldte og tastede sedler, efter datoen på sedlen, på den der meldte færdig. */
+     Sedlen tæller i den måned den meldes færdig; timerne går til den der oprettede sedlen. */
   async writeHours(){
     const months = {};
     cache.forEach(r => {
       const n = r.note; if (!n.nr || (n.status !== 'faerdig' && n.status !== 'tastet')) return;
-      const ym = (n.fields.dato || '').slice(0,7); if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      const d = new Date(n.faerdigAt || n.updated); if (isNaN(d)) return;
+      const ym = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
       (months[ym] = months[ym] || []).push(n);
     });
     const sent = LS.get('hoursSent', {}), fmt = v => v.toLocaleString('da-DK', { maximumFractionDigits: 2 });
     for (const ym of Object.keys(sent)) if (!months[ym]) months[ym] = [];
     for (const [ym, list] of Object.entries(months)){
       const per = {};
-      list.forEach(n => { const who = (n.faerdigBy || n.createdBy || 'Ukendt').trim() || 'Ukendt'; per[who] = (per[who] || 0) + parseNum(n.fields.tid); });
+      const whoOf = n => (n.createdBy || 'Ukendt').trim() || 'Ukendt';
+      list.forEach(n => { per[whoOf(n)] = (per[whoOf(n)] || 0) + parseNum(n.fields.tid); });
       const names = Object.keys(per).sort((a,b) => per[b] - per[a] || a.localeCompare(b, 'da'));
       const w = Math.max(6, ...names.map(x => x.length)) + 2, total = names.reduce((a,x) => a + per[x], 0);
-      const L = [`Reparationstimer ${MONTHS[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`, '(færdigmeldte sedler, efter datoen på sedlen)', ''];
+      const L = [`Reparationstimer ${MONTHS[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`, '(sedler meldt færdig i måneden – timerne står på den der oprettede sedlen)', ''];
       names.forEach(x => L.push(x.padEnd(w) + fmt(per[x]) + ' t'));
       if (!names.length) L.push('Ingen færdigmeldte sedler.');
       L.push('', 'I alt'.padEnd(w) + fmt(total) + ' t', '', 'Sedler:');
-      list.slice().sort((a,b) => a.nr - b.nr).forEach(n => L.push(`  ${fmtNr(n.nr)}  ${dmy(n.fields.dato)}  ${(n.faerdigBy || n.createdBy || '').padEnd(w)}${fmt(parseNum(n.fields.tid)).padStart(5)} t  ${n.fields.kunde} · ${n.fields.model}${n.status === 'tastet' ? '  (tastet)' : ''}`));
+      list.slice().sort((a,b) => a.nr - b.nr).forEach(n => L.push(`  ${fmtNr(n.nr)}  færdig ${dk(n.faerdigAt)}  ${whoOf(n).padEnd(w)}${fmt(parseNum(n.fields.tid)).padStart(5)} t  ${n.fields.kunde} · ${n.fields.model}${n.status === 'tastet' ? '  (tastet)' : ''}`));
       const body = L.join('\r\n');
       if (sent[ym] === body) continue;
       await Dbx.upload(P.hours(ym), '\ufeff' + body + `\r\n\r\nOpdateret ${dkt(nowIso())}\r\n`, { '.tag':'overwrite' });
@@ -657,7 +667,8 @@ const Sync = {
 function mergeNotes(mine, theirs){
   const m = JSON.parse(JSON.stringify(mine));
   for (const k of Object.keys(m.fields)) if (!(m.fields[k]||'').trim() && (theirs.fields[k]||'').trim()) m.fields[k] = theirs.fields[k];
-  m.rows = m.rows.map((r, i) => { const t = (theirs.rows||[])[i] || {}; return { fejl: r.fejl || t.fejl || '', mat: r.mat || t.mat || '', antal: r.antal || t.antal || '' }; });
+  m.rows = m.rows.map((r, i) => { const t = (theirs.rows||[])[i] || {}; const usePris = r.pris ? r : t;
+    return { fejl: r.fejl || t.fejl || '', mat: r.mat || t.mat || '', antal: r.antal || t.antal || '', pris: usePris.pris || '', prisAuto: usePris.prisAuto, prisTitel: usePris.prisTitel }; });
   const seen = new Set(m.strokes.map(x => JSON.stringify(x.p.slice(0,3))));
   (theirs.strokes||[]).forEach(x => { const k = JSON.stringify(x.p.slice(0,3)); if (!seen.has(k)){ seen.add(k); m.strokes.push(x); } });
   const rank = { aaben:0, faerdig:1, tastet:2 };
@@ -734,6 +745,55 @@ function show(view){ ['vList','vEdit','vSettings'].forEach(v => $(v).classList.t
 function refreshViews(){ if ($('vList').classList.contains('show')){ renderList(); renderListBanners(); } if ($('vSettings').classList.contains('show')) renderSettings(); renderSyncChip(); }
 
 /* =====================================================================
+   PRISOPSLAG – djspareparts.com (offentlig Shopify-søgning, ingen nøgle)
+   Stykpris ekskl. moms = webshoppens pris / 1,25. Kun en hjælp: kan rettes.
+   ===================================================================== */
+const SHOP = 'https://www.djspareparts.com';
+const Price = {
+  cache: new Map(), timers: {},
+  partNo(text){ const m = String(text||'').toUpperCase().match(/\b([A-Z]{2,5}\d{3,6}[A-Z0-9]*)\b/); return m ? m[1] : null; },
+  async lookup(pn){
+    if (this.cache.has(pn)) return this.cache.get(pn);
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const r = await fetch(`${SHOP}/search/suggest.json?q=${encodeURIComponent(pn)}&resources[type]=product&resources[limit]=10`, { signal: ctrl.signal });
+      if (!r.ok) return null;
+      const j = await r.json();
+      const list = (((j.resources||{}).results||{}).products) || [];
+      const hit = list.find(p => (p.title||'').toUpperCase().replace(/\s+/g,'').startsWith(pn)) || list.find(p => (p.handle||'').toUpperCase().startsWith(pn));
+      const res = hit ? { pris: (parseFloat(hit.price) / 1.25).toFixed(2).replace('.', ','), titel: hit.title, lager: hit.available } : false;
+      this.cache.set(pn, res); return res;
+    } catch (_) { return null; } finally { clearTimeout(t); }
+  },
+  queue(noteId, i){
+    clearTimeout(this.timers[i]);
+    this.timers[i] = setTimeout(() => this.apply(noteId, i), 700);
+  },
+  async apply(noteId, i, note){
+    const n = note || (Editor.cur && Editor.cur.id === noteId ? Editor.cur : null);
+    if (!n || n.status !== 'aaben') return;
+    const r = n.rows[i]; if (r.pris && r.prisAuto === false) return;      // rettet i hånden
+    const pn = this.partNo(r.mat);
+    if (!pn){ if (r.prisAuto){ r.pris = ''; r.prisTitel = ''; r.prisAuto = undefined; this.show(n, i); Editor.changed(); } return; }
+    const res = await this.lookup(pn);
+    const cur = n.rows[i]; if (this.partNo(cur.mat) !== pn || (cur.pris && cur.prisAuto === false)) return;
+    if (res === null) return;                                             // ingen forbindelse – prøv igen senere
+    const pris = res ? res.pris : '', titel = res ? res.titel + (res.lager === false ? ' (ikke på lager)' : '') : '';
+    if (cur.pris === pris && cur.prisTitel === titel) return;
+    cur.pris = pris; cur.prisTitel = titel; cur.prisAuto = true;
+    this.show(n, i); Editor.changed();
+  },
+  show(n, i){
+    if (!Editor.cur || Editor.cur.id !== n.id) return;
+    const pi = $('rows').querySelectorAll('.row')[i].querySelector('[data-k=pris]');
+    pi.value = n.rows[i].pris || ''; pi.title = n.rows[i].prisTitel ? n.rows[i].prisTitel + ' – stykpris ekskl. moms' : 'Stykpris ekskl. moms';
+  },
+  async fillMissing(n){
+    await Promise.all(n.rows.map((r, i) => (r.mat && !r.pris) ? this.apply(n.id, i, n) : null));
+  }
+};
+
+/* =====================================================================
    EDITOR
    ===================================================================== */
 const Editor = {
@@ -742,13 +802,17 @@ const Editor = {
     const rows = $('rows');
     for (let i=0;i<ROWS;i++){
       const row = document.createElement('div'); row.className = 'row'; row.dataset.i = i;
-      row.innerHTML = `<input data-k="fejl" autocomplete="off"><input data-k="mat" autocomplete="off">
+      row.innerHTML = `<input data-k="fejl" autocomplete="off"><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
         <div class="q"><button data-d="-1" aria-label="Minus">−</button><input data-k="antal" inputmode="numeric" autocomplete="off"><button data-d="1" aria-label="Plus">+</button></div>`;
       rows.appendChild(row);
     }
     rows.addEventListener('input', e => {
       const inp = e.target.closest('input'); if (!inp || !this.cur) return;
-      const i = +inp.closest('.row').dataset.i; this.cur.rows[i][inp.dataset.k] = inp.value; this.changed();
+      const i = +inp.closest('.row').dataset.i, k = inp.dataset.k, r = this.cur.rows[i];
+      r[k] = inp.value;
+      if (k === 'pris') r.prisAuto = false;
+      if (k === 'mat') Price.queue(this.cur.id, i);
+      this.changed();
     });
     rows.addEventListener('click', e => {
       const b = e.target.closest('button[data-d]'); if (!b || !this.cur || this.readOnly()) return;
@@ -775,6 +839,7 @@ const Editor = {
   reloadFromCache(){ const rec = cache.get(this.cur.id); if (rec && !rec.dirty){ this.cur = JSON.parse(JSON.stringify(rec.note)); this.fill(); toast('Sedlen blev opdateret fra en anden enhed'); } },
   show(n){
     this.cur = n; this.undo = []; show('vEdit'); this.fill();
+    if (n.status === 'aaben') Price.fillMissing(n).catch(() => {});
     if (location.hash !== '#seddel') history.pushState({ v:'edit' }, '', '#seddel');
   },
   fill(){
@@ -784,6 +849,7 @@ const Editor = {
     [...$('rows').querySelectorAll('.row')].forEach((row, i) => {
       const r = n.rows[i] || { fejl:'', mat:'', antal:'' };
       row.querySelector('[data-k=fejl]').value = r.fejl; row.querySelector('[data-k=mat]').value = r.mat; row.querySelector('[data-k=antal]').value = r.antal;
+      const pi = row.querySelector('[data-k=pris]'); pi.value = r.pris || ''; pi.title = r.prisTitel ? r.prisTitel + ' – stykpris ekskl. moms' : 'Stykpris ekskl. moms';
     });
     const ro = this.readOnly();
     $('eWrap').classList.toggle('ro', ro);
@@ -859,6 +925,7 @@ const Editor = {
     return miss;
   },
   async done(){
+    try { await Price.fillMissing(this.cur); } catch(_){}
     const miss = this.validate();
     if (miss.length){ await dialog('Før sedlen kan meldes færdig, mangler:\n\n• ' + miss.join('\n• '), [['OK', true, true]]); return; }
     if (!cfg.name){ const r = await dialog('Skriv dine initialer (gemmes på enheden):', [['Annuller', false], ['OK', true, true]], { placeholder:'fx VSJ' }); if (!r.v || !r.text.trim()) return; LS.set('name', r.text.trim()); }
@@ -1005,7 +1072,7 @@ $('bCsv').addEventListener('click', () => {
   const lines = [...cache.values()].map(r => r.note).filter(n => n.nr).sort((a,b) => a.nr - b.nr).map(n => [
     fmtNr(n.nr), st[n.status], n.afventer ? 'Ja' : '', dmy(n.fields.dato), n.fields.kunde, n.fields.model, n.fields.serienr, n.fields.sagsnr,
     String(n.fields.tid||'').replace('.',','), dkt(n.created), n.createdBy, dkt(n.faerdigAt), n.faerdigBy||'', dkt(n.tastetAt), n.tastetBy||'',
-    n.rows.map(r => r.fejl).filter(Boolean).join(' | '), n.rows.filter(r => r.mat).map(r => r.mat + (r.antal ? ' x' + r.antal : '')).join(' | ')
+    n.rows.map(r => r.fejl).filter(Boolean).join(' | '), n.rows.filter(r => r.mat).map(r => r.mat + (r.antal ? ' x' + r.antal : '') + (r.pris ? ' à ' + r.pris + ' kr' : '')).join(' | ')
   ].map(q).join(';'));
   download(new Blob(['﻿' + [cols.map(q).join(';'), ...lines].join('\r\n')], { type:'text/csv;charset=utf-8' }), `Reparationssedler_${today()}.csv`);
 });
