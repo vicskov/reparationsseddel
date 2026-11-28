@@ -79,6 +79,11 @@ input:focus{outline:none;border-color:var(--accent)}
 .seg button.on{background:var(--accent);color:#fff;font-weight:600}
 .f.ejer{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .f.ejer label.tg{font-size:15px}
+.fc{position:relative;min-width:0;height:100%}
+.fc textarea{display:block;width:100%;height:100%;border:none;background:transparent;resize:none;font:inherit;font-size:15px;line-height:1.25;padding:5px 8px;color:var(--ink);overflow:hidden;box-sizing:border-box}
+.fc textarea:not(.open){line-height:1.2;padding-bottom:0;max-height:calc(2.4em + 4px)}
+.fc textarea.open{position:absolute;left:0;top:0;z-index:4;background:#fff;outline:2px solid var(--accent);border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.18);overflow:auto;font-size:16px}
+.ro .fc textarea{color:#333}
 .matc{display:flex;align-items:center;min-width:0}
 .matc input[data-k=mat]{flex:1 1 auto}
 .matc input[data-k=pris]{flex:0 0 5.2em;width:5.2em;text-align:right;font-size:13px;color:var(--muted);padding:0 6px 0 2px}
@@ -122,6 +127,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
   .f input{padding:7px 8px}
   .f input[type=date]{font-size:14px;padding:6px 4px}
   .row input{font-size:15px;padding:0 5px}
+  .fc textarea{font-size:13.5px;padding:4px 5px;line-height:1.2}
   .matc input[data-k=pris]{flex-basis:4.4em;width:4.4em;font-size:11px;padding:0 3px 0 0}
   .thead div{padding:6px 6px;font-size:10px}
   .actions button{padding:10px 11px;font-size:14px}
@@ -228,7 +234,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -471,6 +477,24 @@ function fitText(g, text, maxW, size, minSize, weight){
   let t = text; if (g.measureText(t).width > maxW){ while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0,-1); t += '…'; }
   return t;
 }
+/* Tekst i en celle: én linje hvis muligt, ellers ombrudt på op til 3 linjer med mindre skrift */
+function drawWrapped(g, text, x, yc, maxW, maxH){
+  const wrap = size => {
+    g.font = `400 ${size}px system-ui, sans-serif`;
+    const words = String(text).split(/\s+/), lines = []; let cur = '';
+    for (const w of words){ const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
+    if (cur) lines.push(cur); return lines;
+  };
+  for (const size of [28, 24, 21, 18, 16]){
+    const lines = wrap(size), lh = size * 1.15, maxLines = Math.max(1, Math.floor(maxH / lh));
+    if (lines.length <= maxLines && lines.every(l => g.measureText(l).width <= maxW) || size === 16){
+      const show = lines.slice(0, maxLines);
+      if (lines.length > maxLines){ let l = show[maxLines-1]; while (l.length > 1 && g.measureText(l + '…').width > maxW) l = l.slice(0,-1); show[maxLines-1] = l + '…'; }
+      show.forEach((l, i) => { let t = l; while (t.length > 1 && g.measureText(t).width > maxW) t = t.slice(0,-1); g.fillText(t, x, yc + (i - (show.length-1)/2) * lh); });
+      return;
+    }
+  }
+}
 function drawStroke(g, s){
   const p = s.p; g.strokeStyle = s.c || '#1b1f24'; g.fillStyle = s.c || '#1b1f24'; g.lineCap = 'round'; g.lineJoin = 'round';
   if (p.length === 1){ g.beginPath(); g.arc(p[0][0], p[0][1], (s.w||3)*(0.5+p[0][2])/2, 0, Math.PI*2); g.fill(); return; }
@@ -527,7 +551,7 @@ function renderPage(n){
     g.fillStyle = '#1b1f24';
     n.rows.forEach((r,i) => {
       const yc = headH + (i+0.5)*ROW_H;
-      if (r.fejl) g.fillText(fitText(g, r.fejl, COLX[1]-COLX[0]-24, 28, 16, 400), COLX[0]+12, yc);
+      if (r.fejl) drawWrapped(g, r.fejl, COLX[0]+12, yc, COLX[1]-COLX[0]-24, ROW_H - 8);
       let matW = COLX[2]-COLX[1]-24;
       if (r.pris){ g.font = '400 22px system-ui, sans-serif'; const pt = r.pris + ' kr'; const pw = g.measureText(pt).width;
         g.fillStyle = '#4a5560'; g.textAlign = 'right'; g.fillText(pt, COLX[2]-10, yc); g.textAlign = 'left'; g.fillStyle = '#1b1f24'; matW -= pw + 14; }
@@ -959,17 +983,24 @@ const Editor = {
     const rows = $('rows');
     for (let i=0;i<ROWS;i++){
       const row = document.createElement('div'); row.className = 'row'; row.dataset.i = i;
-      row.innerHTML = `<input data-k="fejl" autocomplete="off"><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
+      row.innerHTML = `<div class="fc"><textarea data-k="fejl" rows="2" autocomplete="off" spellcheck="true"></textarea></div><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
         <div class="q"><button data-d="-1" aria-label="Minus">−</button><input data-k="antal" inputmode="numeric" autocomplete="off"><button data-d="1" aria-label="Plus">+</button></div>`;
       rows.appendChild(row);
     }
     rows.addEventListener('input', e => {
-      const inp = e.target.closest('input'); if (!inp || !this.cur) return;
+      const inp = e.target.closest('input, textarea'); if (!inp || !this.cur) return;
+      if (inp.tagName === 'TEXTAREA'){ if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\n+/g, ' '); this.growFejl(inp); }
       const i = +inp.closest('.row').dataset.i, k = inp.dataset.k, r = this.cur.rows[i];
       r[k] = inp.value;
       if (k === 'pris') r.prisAuto = false;
       if (k === 'mat') Price.queue(this.cur.id, i);
       this.changed();
+    });
+    rows.addEventListener('focusin', e => { const t = e.target; if (t.tagName === 'TEXTAREA'){ t.classList.add('open'); this.growFejl(t); } });
+    rows.addEventListener('focusout', e => { const t = e.target; if (t.tagName === 'TEXTAREA'){ t.classList.remove('open'); t.style.height = ''; t.style.width = ''; t.scrollTop = 0; } });
+    rows.addEventListener('keydown', e => {
+      if (e.target.tagName === 'TEXTAREA' && e.key === 'Enter'){ e.preventDefault();
+        const next = e.target.closest('.row').nextElementSibling; const ta = next && next.querySelector('textarea'); if (ta) ta.focus(); else e.target.blur(); }
     });
     rows.addEventListener('click', e => {
       const b = e.target.closest('button[data-d]'); if (!b || !this.cur || this.readOnly()) return;
@@ -989,6 +1020,12 @@ const Editor = {
     window.addEventListener('resize', () => { if (this.cur) this.layout(); });
     $('bBack').addEventListener('click', () => this.close());
     $('bMenu').addEventListener('click', () => this.menu());
+  },
+  growFejl(t){
+    if (!t.classList.contains('open')) return;
+    const rowsW = $('rows').clientWidth;
+    t.style.width = (window.innerWidth < 700 ? rowsW : t.parentElement.clientWidth) + 'px';
+    t.style.height = 'auto'; t.style.height = Math.max(t.parentElement.clientHeight, t.scrollHeight + 2) + 'px';
   },
   readOnly(){ return !this.cur || this.cur.status !== 'aaben'; },
   async create(){
@@ -1014,7 +1051,7 @@ const Editor = {
     });
     const ro = this.readOnly();
     $('eWrap').classList.toggle('ro', ro);
-    $('eWrap').querySelectorAll('input').forEach(i => i.disabled = ro);
+    $('eWrap').querySelectorAll('input, textarea').forEach(i => i.disabled = ro);
     document.body.classList.toggle('pen-device', this.penSeen && !ro);
     this.renderEjer(); this.renderHead(); this.renderHist(); this.layout();
   },
