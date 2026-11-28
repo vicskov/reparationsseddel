@@ -40,6 +40,10 @@ input:focus{outline:none;border-color:var(--accent)}
 .item .t2,.item .t3{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{display:inline-block;font-size:11px;font-weight:700;border-radius:10px;padding:2px 7px;margin-left:4px;vertical-align:middle}
 .b-wait{background:#ffe1dd;color:#8a1f16}.b-old{background:#fff0cc;color:#7a4a00}.b-sync{background:#e3e7eb;color:#4a5560}
+.b-st{background:#e6f0fb;color:#0b5cad}.b-ok{background:#dff3e5;color:#1e5b2e}
+.crumb{list-style:none;margin:6px 2px}.crumb .link{background:none;border:none;color:var(--accent);font-weight:600;font-size:15px;padding:4px 0}
+.head{list-style:none;background:#fff;border-radius:10px;padding:12px;margin:7px 0;font-size:17px}.head span{font-size:13px;color:var(--muted)}
+.chev{font-size:24px;color:var(--muted);padding:0 4px}
 .item .qbtn{border:1.5px solid var(--ok);color:var(--ok);background:#fff;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;white-space:nowrap}
 .empty{text-align:center;color:var(--muted);padding:30px 10px}
 .fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));background:var(--accent);color:#fff;border:none;border-radius:28px;padding:15px 20px;font-size:16px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.25);z-index:6}
@@ -135,6 +139,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
       <button data-t="aaben" class="on">Åbne <b id="cA">0</b></button>
       <button data-t="faerdig">Færdige – ikke tastet <b id="cF">0</b></button>
       <button data-t="tastet">Arkiv <b id="cT">0</b></button>
+      <button data-t="kunder">Kunder</button>
     </div>
     <ul class="list" id="list"></ul>
   </div>
@@ -152,7 +157,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
   <div class="wrap" id="eWrap">
     <div id="eBanners"></div>
     <div class="fields" id="fieldsBox">
-      <div class="f kunde w6"><label>Kunde <span class="req">*</span></label><input id="kunde" autocomplete="off"></div>
+      <div class="f kunde w6"><label>Kunde <span class="req">*</span></label><input id="kunde" autocomplete="off" list="kundeList"><datalist id="kundeList"></datalist></div>
       <div class="f"><label>Model <span class="req">*</span></label><input id="model" autocomplete="off"></div>
       <div class="f"><label>Serienr. <span class="req">*</span></label><input id="serienr" autocomplete="off" autocapitalize="characters"></div>
       <div class="f w3"><label>Sagsnr.</label><input id="sagsnr" autocomplete="off" inputmode="numeric"></div>
@@ -216,7 +221,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.3.4';
+const APP_VERSION = '1.5.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -244,6 +249,23 @@ const dkt = iso => { if (!iso) return ''; const d = new Date(iso); return d.toLo
 const dmy = ymd => { if (!ymd) return ''; const [y,m,d] = ymd.split('-'); return `${d}-${m}-${y}`; };
 const daysSince = iso => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
 const normSN = s => (s||'').toUpperCase().replace(/[\s\-_.\/]/g,'');
+const normKunde = s => (s||'').toLowerCase().replace(/[^a-z0-9æøåäöüé]/g,'');
+const safeName = s => (s||'').replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'').slice(0,60) || 'Ukendt';
+function levenshtein(a, b){
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({length: n+1}, (_, j) => j);
+  for (let i=1;i<=m;i++){ const cur = [i]; for (let j=1;j<=n;j++) cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+/* Kunderegister ud fra alle sedler: normaliseret navn -> stavemåde fra den ældste seddel */
+function customers(excludeId){
+  const map = new Map();
+  [...cache.values()].map(r => r.note).filter(n => n.nr && n.id !== excludeId && (n.fields.kunde||'').trim())
+    .sort((a,b) => a.created.localeCompare(b.created))
+    .forEach(n => { const k = normKunde(n.fields.kunde); if (k && !map.has(k)) map.set(k, n.fields.kunde.trim()); });
+  return map;
+}
+function kundeFolder(n){ const k = normKunde(n.fields.kunde); return safeName(customers().get(k) || n.fields.kunde); }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean = s => (s||'').trim().replace(/[\\/:*?"<>|#%]+/g,'').replace(/\s+/g,'-').slice(0,40);
 const parseNum = s => { const n = parseFloat(String(s||'').replace(',','.')); return isNaN(n) ? 0 : n; };
@@ -415,6 +437,11 @@ function pdfName(n){
   const f = n.fields;
   return [fmtNr(n.nr), f.dato, clean(f.kunde), clean(f.model), 'SN' + clean(f.serienr)].filter(Boolean).join('_') + '.pdf';
 }
+function desiredKundePath(n){
+  if (!n.nr || (n.status !== 'faerdig' && n.status !== 'tastet')) return null;
+  const f = n.fields, sn = normSN(f.serienr) || 'UDEN-SERIENR';
+  return `${cfg.base}/Kunder/${kundeFolder(n)}/${safeName(sn)}/${fmtNr(n.nr)}_${f.dato}_${clean(f.model) || 'model'}.pdf`;
+}
 function desiredPdfPath(n){
   if (!n.nr) return null;
   if (n.status === 'faerdig') return P.faerdig(pdfName(n));
@@ -534,6 +561,7 @@ const Sync = {
       await this.push();
       await this.pull();
       try { await this.writeHours(); } catch (e) { console.warn('timer-fil', e); }
+      try { if (await this.ensureArchive()) this.again = true; } catch (e) { console.warn('kundearkiv', e); }
       this.lastOk = Date.now(); this.lastErr = null;
     } catch (e) {
       this.lastErr = e; console.warn('sync', e);
@@ -586,7 +614,24 @@ const Sync = {
         }
         n.pdfPath = want; n.pdfStamp = stamp;
       }
-      await this.patchNote(n.id, { pdfPath: n.pdfPath, pdfStamp: n.pdfStamp });
+      // Kopi i kundearkivet: Kunder/<kunde>/<serienr>/R-xxxx_dato_model.pdf
+      const kWant = desiredKundePath(n), kStamp = String(n.contentRev);
+      if (!kWant && n.kundePdfPath){
+        try { await Dbx.rpc('files/delete_v2', { path: n.kundePdfPath }); } catch (e) { if (!isNotFound(e)) throw e; }
+        n.kundePdfPath = null; n.kundePdfStamp = null;
+      } else if (kWant && (n.kundePdfPath !== kWant || n.kundePdfStamp !== kStamp)){
+        let moved = false;
+        if (n.kundePdfPath && n.kundePdfPath !== kWant && n.kundePdfStamp === kStamp){
+          try { await Dbx.rpc('files/move_v2', { from_path: n.kundePdfPath, to_path: kWant, autorename: false }); moved = true; }
+          catch (e) { if (!isNotFound(e) && !isConflict(e)) throw e; }
+        }
+        if (!moved){
+          await Dbx.upload(kWant, await makePdf(n), { '.tag':'overwrite' });
+          if (n.kundePdfPath && n.kundePdfPath !== kWant){ try { await Dbx.rpc('files/delete_v2', { path: n.kundePdfPath }); } catch (e) { if (!isNotFound(e)) throw e; } }
+        }
+        n.kundePdfPath = kWant; n.kundePdfStamp = kStamp;
+      }
+      await this.patchNote(n.id, { pdfPath: n.pdfPath, pdfStamp: n.pdfStamp, kundePdfPath: n.kundePdfPath, kundePdfStamp: n.kundePdfStamp });
       rec = cache.get(n.id);
       const body = JSON.stringify(rec.note);
       let meta;
@@ -640,6 +685,19 @@ const Sync = {
       await Dbx.upload(P.hours(ym), '\ufeff' + body + `\r\n\r\nOpdateret ${dkt(nowIso())}\r\n`, { '.tag':'overwrite' });
       sent[ym] = body; LS.set('hoursSent', sent);
     }
+  },
+  /* Sørg for at alle færdige sedler ligger i kundearkivet (også dem fra før funktionen kom) */
+  async ensureArchive(){
+    let n = 0;
+    for (const rec of cache.values()){
+      if (rec.dirty || !rec.note.nr) continue;
+      const want = desiredKundePath(rec.note);
+      if ((want || null) !== (rec.note.kundePdfPath || null) || (want && rec.note.kundePdfStamp !== String(rec.note.contentRev))){
+        rec.dirty = true; rec.ver = (rec.ver||0) + 1; await putRec(rec); n++;
+        if (n >= 25) break;            // i portioner
+      }
+    }
+    return n > 0;
   },
   async pull(){
     let cursor = LS.get('cursor'), entries = [], res;
@@ -699,30 +757,81 @@ function noteSearchText(n){
   const f = n.fields;
   return [fmtNr(n.nr), f.kunde, f.model, f.serienr, normSN(f.serienr), f.sagsnr, n.createdBy, ...n.rows.map(r => r.fejl + ' ' + r.mat)].join(' ').toLowerCase();
 }
+let kView = { level: 'list', key: null, sn: null };
+const STATUS_BADGE = n => n.status === 'aaben' ? (n.afventer ? '<span class="badge b-wait">Afventer dele</span>' : '<span class="badge b-st">Åben</span>')
+  : n.status === 'faerdig' ? '<span class="badge b-old">Færdig – ikke tastet</span>' : '<span class="badge b-ok">Tastet</span>';
+function noteItem(r, opts){
+  const n = r.note, f = n.fields, age = daysSince(n.created), o = opts || {};
+  const old = n.status === 'aaben' && age >= OLD_DAYS;
+  const badges = (o.status ? STATUS_BADGE(n) : (n.afventer && n.status === 'aaben' ? '<span class="badge b-wait">Afventer dele</span>' : '')) +
+    (old ? `<span class="badge b-old">${age} dage</span>` : '') + (r.dirty ? '<span class="badge b-sync">⟳ ikke synk.</span>' : '');
+  const t3 = o.work ? esc(n.rows.map(x => x.fejl).filter(Boolean).join(', ') || '–') + (f.tid ? ' · ' + esc(f.tid) + ' t' : '')
+    : n.status === 'aaben' ? `Oprettet ${dk(n.created)}${n.createdBy ? ' · ' + esc(n.createdBy) : ''}${f.tid ? ' · ' + esc(f.tid) + ' t' : ''}`
+    : n.status === 'faerdig' ? `Færdig ${dk(n.faerdigAt)}${n.faerdigBy ? ' · ' + esc(n.faerdigBy) : ''} · ${esc(f.tid)} t`
+    : `Tastet ${dk(n.tastetAt)}${n.tastetBy ? ' · ' + esc(n.tastetBy) : ''}${f.sagsnr ? ' · sag ' + esc(f.sagsnr) : ''}`;
+  const qb = n.status === 'faerdig' && !o.noQuick ? `<button class="qbtn" data-tast="${r.id}">✓ Tastet</button>` : '';
+  return `<li class="item ${n.afventer && n.status==='aaben' ? 'wait' : old ? 'old' : ''}" data-id="${r.id}">
+    <div class="main"><div class="t1">${esc(fmtNr(n.nr))} · ${esc(f.kunde || '(ingen kunde)')}${badges}</div>
+    <div class="t2">${esc(f.model)}${f.serienr ? ' · SN ' + esc(f.serienr) : ''} · ${esc(dmy(f.dato))}</div>
+    <div class="t3">${t3}</div></div>${qb}</li>`;
+}
 function renderList(){
-  const q = $('q').value.trim().toLowerCase();
+  const raw = $('q').value.trim(), q = raw.toLowerCase(), qsn = normSN(raw);
   const recs = [...cache.values()].filter(r => !(r.note.nr == null && isEmptyNote(r.note)));
   const cnt = { aaben:0, faerdig:0, tastet:0 }; recs.forEach(r => cnt[r.note.status]++);
   $('cA').textContent = cnt.aaben; $('cF').textContent = cnt.faerdig; $('cT').textContent = cnt.tastet;
-  let items = recs.filter(r => r.note.status === curTab && (!q || noteSearchText(r.note).includes(q)));
+  const ul = $('list');
+  if (curTab === 'kunder') return renderKunder(recs, q, qsn);
+  if (q){   // søgning på tværs af alle sedler
+    const items = recs.filter(r => noteSearchText(r.note).includes(q) || (qsn.length >= 3 && normSN(r.note.fields.serienr).includes(qsn)))
+      .sort((a,b) => b.note.created.localeCompare(a.note.created)).slice(0, 200);
+    ul.innerHTML = `<li class="empty" style="padding:6px;text-align:left">${items.length} ${items.length === 1 ? 'seddel' : 'sedler'} i alle faner</li>` +
+      (items.length ? items.map(r => noteItem(r, { status: true })).join('') : '<li class="empty">Ingen sedler matcher søgningen.</li>');
+    return;
+  }
+  let items = recs.filter(r => r.note.status === curTab);
   items.sort((a,b) => curTab === 'aaben' ? a.note.created.localeCompare(b.note.created) : (b.note.faerdigAt||b.note.updated).localeCompare(a.note.faerdigAt||a.note.updated));
   if (curTab === 'tastet') items = items.slice(0, 300);
-  const ul = $('list');
-  if (!items.length){ ul.innerHTML = `<li class="empty">${q ? 'Ingen sedler matcher søgningen.' : curTab === 'faerdig' ? 'Alt er tastet i Ordrestyring 👍' : curTab === 'aaben' ? 'Ingen åbne sedler.' : 'Arkivet er tomt.'}</li>`; return; }
-  ul.innerHTML = items.map(r => {
-    const n = r.note, f = n.fields, age = daysSince(n.created);
-    const old = n.status === 'aaben' && age >= OLD_DAYS;
-    const badges = (n.afventer && n.status === 'aaben' ? '<span class="badge b-wait">Afventer dele</span>' : '') +
-      (old ? `<span class="badge b-old">${age} dage</span>` : '') + (r.dirty ? '<span class="badge b-sync">⟳ ikke synk.</span>' : '');
-    const t3 = n.status === 'aaben' ? `Oprettet ${dk(n.created)}${n.createdBy ? ' · ' + esc(n.createdBy) : ''}${f.tid ? ' · ' + esc(f.tid) + ' t' : ''}`
-      : n.status === 'faerdig' ? `Færdig ${dk(n.faerdigAt)}${n.faerdigBy ? ' · ' + esc(n.faerdigBy) : ''} · ${esc(f.tid)} t`
-      : `Tastet ${dk(n.tastetAt)}${n.tastetBy ? ' · ' + esc(n.tastetBy) : ''}${f.sagsnr ? ' · sag ' + esc(f.sagsnr) : ''}`;
-    const q = n.status === 'faerdig' ? `<button class="qbtn" data-tast="${r.id}">✓ Tastet</button>` : '';
-    return `<li class="item ${n.afventer && n.status==='aaben' ? 'wait' : old ? 'old' : ''}" data-id="${r.id}">
-      <div class="main"><div class="t1">${esc(fmtNr(n.nr))} · ${esc(f.kunde || '(ingen kunde)')}${badges}</div>
-      <div class="t2">${esc(f.model)}${f.serienr ? ' · SN ' + esc(f.serienr) : ''} · ${esc(dmy(f.dato))}</div>
-      <div class="t3">${t3}</div></div>${q}</li>`;
-  }).join('');
+  if (!items.length){ ul.innerHTML = `<li class="empty">${curTab === 'faerdig' ? 'Alt er tastet i Ordrestyring 👍' : curTab === 'aaben' ? 'Ingen åbne sedler.' : 'Arkivet er tomt.'}</li>`; return; }
+  ul.innerHTML = items.map(r => noteItem(r)).join('');
+}
+function kundeIndex(recs){
+  const names = customers(), idx = new Map();
+  recs.filter(r => r.note.nr).forEach(r => {
+    const n = r.note, key = normKunde(n.fields.kunde) || '(ingen)';
+    if (!idx.has(key)) idx.set(key, { key, name: names.get(key) || n.fields.kunde || '(ingen kunde)', units: new Map(), count: 0, last: '' });
+    const k = idx.get(key), sn = normSN(n.fields.serienr) || '(uden serienr.)';
+    if (!k.units.has(sn)) k.units.set(sn, { sn, display: n.fields.serienr || sn, model: n.fields.model, notes: [], last: '' });
+    const u = k.units.get(sn); u.notes.push(r); k.count++;
+    if (n.created > u.last){ u.last = n.created; u.model = n.fields.model || u.model; u.display = n.fields.serienr || u.display; }
+    if (n.created > k.last) k.last = n.created;
+  });
+  return idx;
+}
+function renderKunder(recs, q, qsn){
+  const ul = $('list'), idx = kundeIndex(recs);
+  const crumb = (txt, act) => `<li class="crumb"><button class="link" data-k="${act}">← ${esc(txt)}</button></li>`;
+  if (kView.level === 'enhed' && idx.get(kView.key) && idx.get(kView.key).units.get(kView.sn)){
+    const k = idx.get(kView.key), u = k.units.get(kView.sn);
+    const notes = u.notes.slice().sort((a,b) => b.note.created.localeCompare(a.note.created));
+    ul.innerHTML = crumb(k.name, 'kunde') + `<li class="head"><b>SN ${esc(u.display)}</b> · ${esc(u.model || '')}<br><span>Repareret ${notes.length} gang${notes.length === 1 ? '' : 'e'}</span></li>` +
+      notes.map(r => noteItem(r, { status: true, work: true, noQuick: true })).join('');
+    return;
+  }
+  if (kView.level === 'kunde' && idx.get(kView.key)){
+    const k = idx.get(kView.key);
+    const units = [...k.units.values()].filter(u => !qsn || normSN(u.sn).includes(qsn) || (u.model||'').toLowerCase().includes(q)).sort((a,b) => b.last.localeCompare(a.last));
+    ul.innerHTML = crumb('Alle kunder', 'list') + `<li class="head"><b>${esc(k.name)}</b><br><span>${k.units.size} enhed${k.units.size === 1 ? '' : 'er'} · ${k.count} reparation${k.count === 1 ? '' : 'er'}</span></li>` +
+      units.map(u => `<li class="item" data-unit="${esc(u.sn)}"><div class="main"><div class="t1">SN ${esc(u.display)}</div>
+        <div class="t2">${esc(u.model || '')} · repareret ${u.notes.length} gang${u.notes.length === 1 ? '' : 'e'}</div><div class="t3">Senest ${dk(u.last)}</div></div><span class="chev">›</span></li>`).join('');
+    return;
+  }
+  kView = { level: 'list', key: null, sn: null };
+  const list = [...idx.values()].filter(k => !q || k.name.toLowerCase().includes(q) || normKunde(k.name).includes(normKunde(q)) ||
+      (qsn.length >= 3 && [...k.units.keys()].some(sn => sn.includes(qsn)))).sort((a,b) => a.name.localeCompare(b.name, 'da'));
+  ul.innerHTML = list.length ? list.map(k => `<li class="item" data-kunde="${esc(k.key)}"><div class="main"><div class="t1">${esc(k.name)}</div>
+      <div class="t2">${k.units.size} enhed${k.units.size === 1 ? '' : 'er'} · ${k.count} reparation${k.count === 1 ? '' : 'er'}</div><div class="t3">Senest ${dk(k.last)}</div></div><span class="chev">›</span></li>`).join('')
+    : `<li class="empty">${q ? 'Ingen kunder matcher søgningen.' : 'Ingen kunder endnu.'}</li>`;
 }
 function renderListBanners(){
   const b = [];
@@ -733,12 +842,17 @@ function renderListBanners(){
   if (oldN) b.push(`<div class="banner warn">${oldN} åben${oldN>1?'e':''} seddel${oldN>1?'er':''} er over ${OLD_DAYS} dage gammel – mangler de at blive gjort færdige?</div>`);
   $('listBanners').innerHTML = b.join('');
 }
-$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; curTab = b.dataset.t; [...$('tabs').children].forEach(x => x.classList.toggle('on', x === b)); renderList(); });
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; curTab = b.dataset.t; if (curTab === 'kunder') kView = { level:'list' }; [...$('tabs').children].forEach(x => x.classList.toggle('on', x === b)); renderList(); });
 $('q').addEventListener('input', renderList);
 $('list').addEventListener('click', async e => {
   const t = e.target.closest('[data-tast]');
   if (t){ e.stopPropagation(); await markTastet(t.dataset.tast); return; }
-  const li = e.target.closest('.item'); if (li) Editor.open(li.dataset.id);
+  const kb = e.target.closest('[data-k]');
+  if (kb){ kView = kb.dataset.k === 'list' ? { level:'list' } : { level:'kunde', key: kView.key }; renderList(); window.scrollTo(0,0); return; }
+  const li = e.target.closest('.item'); if (!li) return;
+  if (li.dataset.kunde){ kView = { level:'kunde', key: li.dataset.kunde }; $('q').value = ''; renderList(); window.scrollTo(0,0); return; }
+  if (li.dataset.unit){ kView = { level:'enhed', key: kView.key, sn: li.dataset.unit }; renderList(); window.scrollTo(0,0); return; }
+  if (li.dataset.id) Editor.open(li.dataset.id);
 });
 document.addEventListener('click', e => { const g = e.target.closest('[data-go="settings"]'); if (g) showSettings(); });
 $('bNew').addEventListener('click', () => Editor.create());
@@ -857,6 +971,7 @@ const Editor = {
   reloadFromCache(){ const rec = cache.get(this.cur.id); if (rec && !rec.dirty){ this.cur = JSON.parse(JSON.stringify(rec.note)); this.fill(); toast('Sedlen blev opdateret fra en anden enhed'); } },
   show(n){
     this.cur = n; this.undo = []; show('vEdit'); this.fill();
+    $('kundeList').innerHTML = [...customers(n.id).values()].sort((a,b) => a.localeCompare(b, 'da')).map(k => `<option value="${esc(k)}">`).join('');
     if (n.status === 'aaben') Price.fillMissing(n).catch(() => {});
     if (location.hash !== '#seddel') history.pushState({ v:'edit' }, '', '#seddel');
   },
@@ -918,7 +1033,7 @@ const Editor = {
     const rec = cache.get(n.id) || { id: n.id, rev: null, ver: 0 };
     if (this._contentDirty){ n.contentRev = (rec.note ? rec.note.contentRev : n.contentRev) + 1; this._contentDirty = false; }
     // behold system-felter fra cachen (nr, pdf) som synk kan have sat imens
-    if (rec.note){ n.nr = n.nr || rec.note.nr; n.pdfPath = rec.note.pdfPath; n.pdfStamp = rec.note.pdfStamp; }
+    if (rec.note){ n.nr = n.nr || rec.note.nr; n.pdfPath = rec.note.pdfPath; n.pdfStamp = rec.note.pdfStamp; n.kundePdfPath = rec.note.kundePdfPath; n.kundePdfStamp = rec.note.kundePdfStamp; }
     rec.note = JSON.parse(JSON.stringify(n)); rec.dirty = true; rec.ver = (rec.ver||0) + 1;
     await putRec(rec);
     this.renderActions();
@@ -948,6 +1063,19 @@ const Editor = {
     if (miss.length){ await dialog('Før sedlen kan meldes færdig, mangler:\n\n• ' + miss.join('\n• '), [['OK', true, true]]); return; }
     if (!cfg.name){ const r = await dialog('Skriv dine initialer (gemmes på enheden):', [['Annuller', false], ['OK', true, true]], { placeholder:'fx VSJ' }); if (!r.v || !r.text.trim()) return; LS.set('name', r.text.trim()); }
     const n = this.cur, f = n.fields;
+    const cust = customers(n.id), key = normKunde(f.kunde);
+    if (key && !cust.has(key) && key.length >= 3){
+      let best = null, bd = 99;
+      cust.forEach((name, k) => { const d = levenshtein(key, k); if (d < bd){ bd = d; best = name; } });
+      const limit = key.length <= 5 ? 1 : key.length <= 10 ? 2 : 3;
+      if (best && bd <= limit){
+        const r = await dialog(`"${f.kunde}" er en ny kunde.\n\nMente du "${best}"?`, [['Annuller', 0], ['Nej, ny kunde', 1], [`Ja, ret til ${best}`, 2, true]]);
+        if (r === 0) return;
+        if (r === 2){ f.kunde = best; $('kunde').value = best; this.changed(); }
+      }
+    } else if (key && cust.has(key) && cust.get(key) !== f.kunde.trim()){
+      f.kunde = cust.get(key); $('kunde').value = f.kunde; this.changed();    // samme kunde, anden stavemåde → ens navn
+    }
     const ok = await dialog(`Meld sedlen færdig?\n\n${f.kunde} · ${f.model} · SN ${f.serienr}\n${f.tid} timer · ${dmy(f.dato)}${n.afventer ? '\n\nBemærk: "Afventer dele" er sat – den fjernes.' : ''}`, [['Annuller', false], ['✓ Færdig', true, true]]);
     if (!ok) return;
     n.status = 'faerdig'; n.afventer = false; n.faerdigAt = nowIso(); n.faerdigBy = cfg.name;
