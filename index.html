@@ -74,6 +74,11 @@ input:focus{outline:none;border-color:var(--accent)}
 .row{border-top:1px solid #d6dce2}
 .row input{border:none;background:transparent;font:inherit;font-size:16px;padding:0 8px;width:100%;min-width:0;color:var(--ink)}
 .row input:focus{outline:2px solid var(--accent);outline-offset:-2px;background:#fff}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;align-self:flex-start}
+.seg button{border:none;background:#fff;padding:8px 14px;font-size:14px;color:var(--ink)}
+.seg button.on{background:var(--accent);color:#fff;font-weight:600}
+.f.ejer{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.f.ejer label.tg{font-size:15px}
 .matc{display:flex;align-items:center;min-width:0}
 .matc input[data-k=mat]{flex:1 1 auto}
 .matc input[data-k=pris]{flex:0 0 5.2em;width:5.2em;text-align:right;font-size:13px;color:var(--muted);padding:0 6px 0 2px}
@@ -157,7 +162,9 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
   <div class="wrap" id="eWrap">
     <div id="eBanners"></div>
     <div class="fields" id="fieldsBox">
-      <div class="f kunde w6"><label>Kunde <span class="req">*</span></label><input id="kunde" autocomplete="off" list="kundeList"><datalist id="kundeList"></datalist></div>
+      <div class="f w6 ejer"><div class="seg" id="ejerSeg"><button data-e="kunde" class="on">Kundens enhed</button><button data-e="egen">Eget udstyr</button></div>
+        <label class="tg" id="internBox" style="display:none"><input type="checkbox" id="intern"> Ingen betaler – intern (slid)</label></div>
+      <div class="f kunde w6"><label id="kundeLbl">Kunde <span class="req">*</span></label><input id="kunde" autocomplete="off" list="kundeList"><datalist id="kundeList"></datalist></div>
       <div class="f"><label>Model <span class="req">*</span></label><input id="model" autocomplete="off"></div>
       <div class="f"><label>Serienr. <span class="req">*</span></label><input id="serienr" autocomplete="off" autocapitalize="characters"></div>
       <div class="f w3"><label>Sagsnr.</label><input id="sagsnr" autocomplete="off" inputmode="numeric"></div>
@@ -221,7 +228,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -431,16 +438,22 @@ function newNote(){
 }
 function isEmptyNote(n){
   const f = n.fields;
-  return !f.kunde && !f.model && !f.serienr && !f.sagsnr && !f.tid && !n.strokes.length && n.rows.every(r => !r.fejl && !r.mat && !r.antal);
+  return !n.ejer && !f.kunde && !f.model && !f.serienr && !f.sagsnr && !f.tid && !n.strokes.length && n.rows.every(r => !r.fejl && !r.mat && !r.antal);
 }
+const isEgen = n => n.ejer === 'egen';
+const isIntern = n => isEgen(n) && !!n.intern;
+function whoLabel(n){ return isEgen(n) ? 'Eget udstyr' + (n.intern ? ' · intern' : (n.fields.kunde ? ' · betales af ' + n.fields.kunde : '')) : (n.fields.kunde || '(ingen kunde)'); }
 function pdfName(n){
   const f = n.fields;
-  return [fmtNr(n.nr), f.dato, clean(f.kunde), clean(f.model), 'SN' + clean(f.serienr)].filter(Boolean).join('_') + '.pdf';
+  const who = isEgen(n) ? 'Eget-udstyr' + (n.intern ? '' : (f.kunde ? '-' + clean(f.kunde) : '')) : clean(f.kunde);
+  return [fmtNr(n.nr), f.dato, who, clean(f.model), 'SN' + clean(f.serienr)].filter(Boolean).join('_') + '.pdf';
 }
 function desiredKundePath(n){
   if (!n.nr || (n.status !== 'faerdig' && n.status !== 'tastet')) return null;
   const f = n.fields, sn = normSN(f.serienr) || 'UDEN-SERIENR';
-  return `${cfg.base}/Kunder/${kundeFolder(n)}/${safeName(sn)}/${fmtNr(n.nr)}_${f.dato}_${clean(f.model) || 'model'}.pdf`;
+  const folder = isEgen(n) ? 'Eget udstyr' : kundeFolder(n);
+  const extra = isEgen(n) && !n.intern && f.kunde ? '_betalt-af-' + clean(f.kunde) : '';
+  return `${cfg.base}/Kunder/${folder}/${safeName(sn)}/${fmtNr(n.nr)}_${f.dato}_${clean(f.model) || 'model'}${extra}.pdf`;
 }
 function desiredPdfPath(n){
   if (!n.nr) return null;
@@ -481,18 +494,21 @@ function renderPage(n){
     if (n.faerdigAt) line += `   ·   Færdigmeldt ${dkt(n.faerdigAt)}${n.faerdigBy ? ' af ' + n.faerdigBy : ''}`;
     g.fillText(line, M, M+76);
   } else g.fillText('Udfyld ALLE felter med *. Tastes ind i appen bagefter.', M, M+76);
-  if (n.afventer && !blank){ g.save(); g.fillStyle = '#c0362c'; g.font = '700 26px system-ui, sans-serif'; g.fillText('AFVENTER DELE', M + 400, M+36); g.restore(); }
+  if (!blank && isEgen(n)){ g.save(); g.fillStyle = '#0b5cad'; g.font = '700 26px system-ui, sans-serif'; g.fillText('EGET UDSTYR', M + 400, M+36); g.restore(); }
+  if (n.afventer && !blank){ g.save(); g.fillStyle = '#c0362c'; g.font = '700 26px system-ui, sans-serif'; g.fillText('AFVENTER DELE', M + (isEgen(n) ? 620 : 400), M+36); g.restore(); }
 
   const bx = M, by = M+100, bw = W-2*M, bh = 200, cw = bw/3, ch = bh/2;
   g.strokeStyle = '#8b97a3'; g.lineWidth = 2; g.strokeRect(bx, by, bw, bh);
   g.lineWidth = 1.2; g.strokeStyle = '#b9c2cc'; g.beginPath();
   g.moveTo(bx, by+ch); g.lineTo(bx+bw, by+ch); g.moveTo(bx+cw, by); g.lineTo(bx+cw, by+bh); g.moveTo(bx+2*cw, by); g.lineTo(bx+2*cw, by+bh); g.stroke();
-  const cells = [['Kunde *','kunde'],['Model *','model'],['Serienr. *','serienr'],['Sagsnr.','sagsnr'],['Dato *','dato'],['Tid (timer) *','tid']];
+  const egenP = !blank && isEgen(n);
+  const cells = [[egenP ? 'Betales af' : 'Kunde *','kunde'],['Model *','model'],['Serienr. *','serienr'],['Sagsnr.','sagsnr'],['Dato *','dato'],['Tid (timer) *','tid']];
   cells.forEach(([label,id],i) => {
     const x = bx + (i%3)*cw + 16, y = by + Math.floor(i/3)*ch;
     g.fillStyle = '#5d6874'; g.font = '600 18px system-ui, sans-serif'; g.fillText(label.toUpperCase(), x, y+30);
     if (blank) return;
     let v = (n.fields[id] || '').trim(); if (id === 'dato') v = dmy(v);
+    if (id === 'kunde' && egenP) v = n.intern ? 'Ingen – intern' : v;
     g.fillStyle = '#1b1f24'; const t = fitText(g, v || '–', cw-32, 30, 18, 500); g.fillText(t, x, y+76);
   });
 
@@ -735,6 +751,7 @@ function mergeNotes(mine, theirs){
   const rank = { aaben:0, faerdig:1, tastet:2 };
   if (rank[theirs.status] > rank[m.status]){ ['status','faerdigAt','faerdigBy','tastetAt','tastetBy'].forEach(k => m[k] = theirs[k]); }
   m.afventer = m.status === 'aaben' && (m.afventer || theirs.afventer);
+  if (!m.ejer && theirs.ejer){ m.ejer = theirs.ejer; m.intern = theirs.intern; }
   m.nr = m.nr || theirs.nr;
   const logs = new Map([...(theirs.log||[]), ...(m.log||[])].map(l => [l.t + l.a, l])); m.log = [...logs.values()].sort((a,b) => a.t.localeCompare(b.t));
   m.contentRev = Math.max(m.contentRev||0, theirs.contentRev||0) + 1;
@@ -755,11 +772,11 @@ function renderSyncChip(){
 }
 function noteSearchText(n){
   const f = n.fields;
-  return [fmtNr(n.nr), f.kunde, f.model, f.serienr, normSN(f.serienr), f.sagsnr, n.createdBy, ...n.rows.map(r => r.fejl + ' ' + r.mat)].join(' ').toLowerCase();
+  return [fmtNr(n.nr), f.kunde, isEgen(n) ? 'eget udstyr' : '', f.model, f.serienr, normSN(f.serienr), f.sagsnr, n.createdBy, ...n.rows.map(r => r.fejl + ' ' + r.mat)].join(' ').toLowerCase();
 }
 let kView = { level: 'list', key: null, sn: null };
 const STATUS_BADGE = n => n.status === 'aaben' ? (n.afventer ? '<span class="badge b-wait">Afventer dele</span>' : '<span class="badge b-st">Åben</span>')
-  : n.status === 'faerdig' ? '<span class="badge b-old">Færdig – ikke tastet</span>' : '<span class="badge b-ok">Tastet</span>';
+  : n.status === 'faerdig' ? '<span class="badge b-old">Færdig – ikke tastet</span>' : n.intern ? '<span class="badge b-ok">Intern</span>' : '<span class="badge b-ok">Tastet</span>';
 function noteItem(r, opts){
   const n = r.note, f = n.fields, age = daysSince(n.created), o = opts || {};
   const old = n.status === 'aaben' && age >= OLD_DAYS;
@@ -768,10 +785,11 @@ function noteItem(r, opts){
   const t3 = o.work ? esc(n.rows.map(x => x.fejl).filter(Boolean).join(', ') || '–') + (f.tid ? ' · ' + esc(f.tid) + ' t' : '')
     : n.status === 'aaben' ? `Oprettet ${dk(n.created)}${n.createdBy ? ' · ' + esc(n.createdBy) : ''}${f.tid ? ' · ' + esc(f.tid) + ' t' : ''}`
     : n.status === 'faerdig' ? `Færdig ${dk(n.faerdigAt)}${n.faerdigBy ? ' · ' + esc(n.faerdigBy) : ''} · ${esc(f.tid)} t`
+    : n.intern ? `Intern – ingen fakturering · færdig ${dk(n.faerdigAt)}`
     : `Tastet ${dk(n.tastetAt)}${n.tastetBy ? ' · ' + esc(n.tastetBy) : ''}${f.sagsnr ? ' · sag ' + esc(f.sagsnr) : ''}`;
   const qb = n.status === 'faerdig' && !o.noQuick ? `<button class="qbtn" data-tast="${r.id}">✓ Tastet</button>` : '';
   return `<li class="item ${n.afventer && n.status==='aaben' ? 'wait' : old ? 'old' : ''}" data-id="${r.id}">
-    <div class="main"><div class="t1">${esc(fmtNr(n.nr))} · ${esc(f.kunde || '(ingen kunde)')}${badges}</div>
+    <div class="main"><div class="t1">${esc(fmtNr(n.nr))} · ${esc(whoLabel(n))}${badges}</div>
     <div class="t2">${esc(f.model)}${f.serienr ? ' · SN ' + esc(f.serienr) : ''} · ${esc(dmy(f.dato))}</div>
     <div class="t3">${t3}</div></div>${qb}</li>`;
 }
@@ -797,14 +815,21 @@ function renderList(){
 }
 function kundeIndex(recs){
   const names = customers(), idx = new Map();
-  recs.filter(r => r.note.nr).forEach(r => {
-    const n = r.note, key = normKunde(n.fields.kunde) || '(ingen)';
-    if (!idx.has(key)) idx.set(key, { key, name: names.get(key) || n.fields.kunde || '(ingen kunde)', units: new Map(), count: 0, last: '' });
+  const add = (key, name, r, egen) => {
+    const n = r.note;
+    if (!idx.has(key)) idx.set(key, { key, name, units: new Map(), count: 0, last: '', egen: key === '__egen' });
     const k = idx.get(key), sn = normSN(n.fields.serienr) || '(uden serienr.)';
-    if (!k.units.has(sn)) k.units.set(sn, { sn, display: n.fields.serienr || sn, model: n.fields.model, notes: [], last: '' });
+    if (!k.units.has(sn)) k.units.set(sn, { sn, display: n.fields.serienr || sn, model: n.fields.model, notes: [], last: '', egen });
     const u = k.units.get(sn); u.notes.push(r); k.count++;
     if (n.created > u.last){ u.last = n.created; u.model = n.fields.model || u.model; u.display = n.fields.serienr || u.display; }
     if (n.created > k.last) k.last = n.created;
+  };
+  recs.filter(r => r.note.nr).forEach(r => {
+    const n = r.note, key = normKunde(n.fields.kunde);
+    if (isEgen(n)){
+      add('__egen', 'Eget udstyr', r, true);
+      if (!n.intern && key) add(key, names.get(key) || n.fields.kunde, r, true);   // vises også hos kunden der betaler
+    } else add(key || '(ingen)', names.get(key) || n.fields.kunde || '(ingen kunde)', r, false);
   });
   return idx;
 }
@@ -823,13 +848,13 @@ function renderKunder(recs, q, qsn){
     const units = [...k.units.values()].filter(u => !qsn || normSN(u.sn).includes(qsn) || (u.model||'').toLowerCase().includes(q)).sort((a,b) => b.last.localeCompare(a.last));
     ul.innerHTML = crumb('Alle kunder', 'list') + `<li class="head"><b>${esc(k.name)}</b><br><span>${k.units.size} enhed${k.units.size === 1 ? '' : 'er'} · ${k.count} reparation${k.count === 1 ? '' : 'er'}</span></li>` +
       units.map(u => `<li class="item" data-unit="${esc(u.sn)}"><div class="main"><div class="t1">SN ${esc(u.display)}</div>
-        <div class="t2">${esc(u.model || '')} · repareret ${u.notes.length} gang${u.notes.length === 1 ? '' : 'e'}</div><div class="t3">Senest ${dk(u.last)}</div></div><span class="chev">›</span></li>`).join('');
+        <div class="t2">${u.egen && !k.egen ? '<span class="badge b-st" style="margin:0 4px 0 0">Eget udstyr – betalt af kunden</span>' : ''}${esc(u.model || '')} · repareret ${u.notes.length} gang${u.notes.length === 1 ? '' : 'e'}</div><div class="t3">Senest ${dk(u.last)}</div></div><span class="chev">›</span></li>`).join('');
     return;
   }
   kView = { level: 'list', key: null, sn: null };
   const list = [...idx.values()].filter(k => !q || k.name.toLowerCase().includes(q) || normKunde(k.name).includes(normKunde(q)) ||
-      (qsn.length >= 3 && [...k.units.keys()].some(sn => sn.includes(qsn)))).sort((a,b) => a.name.localeCompare(b.name, 'da'));
-  ul.innerHTML = list.length ? list.map(k => `<li class="item" data-kunde="${esc(k.key)}"><div class="main"><div class="t1">${esc(k.name)}</div>
+      (qsn.length >= 3 && [...k.units.keys()].some(sn => sn.includes(qsn)))).sort((a,b) => (b.egen - a.egen) || a.name.localeCompare(b.name, 'da'));
+  ul.innerHTML = list.length ? list.map(k => `<li class="item" data-kunde="${esc(k.key)}"><div class="main"><div class="t1">${k.egen ? '🔧 ' : ''}${esc(k.name)}</div>
       <div class="t2">${k.units.size} enhed${k.units.size === 1 ? '' : 'er'} · ${k.count} reparation${k.count === 1 ? '' : 'er'}</div><div class="t3">Senest ${dk(k.last)}</div></div><span class="chev">›</span></li>`).join('')
     : `<li class="empty">${q ? 'Ingen kunder matcher søgningen.' : 'Ingen kunder endnu.'}</li>`;
 }
@@ -954,9 +979,12 @@ const Editor = {
     });
     fieldIds.forEach(id => $(id).addEventListener('input', () => {
       if (!this.cur) return; this.cur.fields[id] = $(id).value; $(id).parentElement.classList.remove('missing');
-      if (id === 'serienr') this.renderHist(); this.changed();
+      if (id === 'serienr'){ this.renderHist(); this.autoEgen(); } this.changed();
     }));
     $('afventer').addEventListener('change', () => { if (this.cur){ this.cur.afventer = $('afventer').checked; this.changed(); } });
+    $('ejerSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !this.cur || this.readOnly()) return;
+      this.cur.ejer = b.dataset.e === 'egen' ? 'egen' : undefined; if (!this.cur.ejer) this.cur.intern = false; this.renderEjer(); this.changed(); });
+    $('intern').addEventListener('change', () => { if (!this.cur) return; this.cur.intern = $('intern').checked; if (this.cur.intern){ this.cur.fields.kunde = ''; $('kunde').value = ''; } this.renderEjer(); this.changed(); });
     this.initPen();
     window.addEventListener('resize', () => { if (this.cur) this.layout(); });
     $('bBack').addEventListener('click', () => this.close());
@@ -988,7 +1016,19 @@ const Editor = {
     $('eWrap').classList.toggle('ro', ro);
     $('eWrap').querySelectorAll('input').forEach(i => i.disabled = ro);
     document.body.classList.toggle('pen-device', this.penSeen && !ro);
-    this.renderHead(); this.renderHist(); this.layout();
+    this.renderEjer(); this.renderHead(); this.renderHist(); this.layout();
+  },
+  autoEgen(){
+    const n = this.cur, sn = normSN(n.fields.serienr); if (sn.length < 4 || isEgen(n) || n.fields.kunde) return;
+    const known = [...cache.values()].some(r => r.note.id !== n.id && r.note.nr && isEgen(r.note) && normSN(r.note.fields.serienr) === sn);
+    if (known){ n.ejer = 'egen'; this.renderEjer(); toast('Genkendt som eget udstyr'); }
+  },
+  renderEjer(){
+    const n = this.cur, egen = isEgen(n);
+    [...$('ejerSeg').children].forEach(b => b.classList.toggle('on', (b.dataset.e === 'egen') === egen));
+    $('internBox').style.display = egen ? '' : 'none'; $('intern').checked = !!n.intern;
+    $('kundeLbl').innerHTML = egen ? 'Betales af (kunde der har ødelagt den)' : 'Kunde <span class="req">*</span>';
+    $('kunde').disabled = this.readOnly() || (egen && !!n.intern); $('kunde').placeholder = egen && n.intern ? 'Ingen – intern' : '';
   },
   renderHead(){
     const n = this.cur; if (!n) return;
@@ -996,7 +1036,8 @@ const Editor = {
     $('eStatus').textContent = { aaben: n.afventer ? 'Afventer dele' : 'Åben', faerdig:'Færdig – ikke tastet', tastet:'Tastet ✓' }[n.status];
     const b = [];
     if (n.status === 'faerdig') b.push(`<div class="banner info">Færdigmeldt ${dkt(n.faerdigAt)}${n.faerdigBy ? ' af ' + esc(n.faerdigBy) : ''}. Sedlen er låst – tryk <b>Genåbn</b> for at rette.</div>`);
-    if (n.status === 'tastet') b.push(`<div class="banner info">Tastet i Ordrestyring ${dkt(n.tastetAt)}${n.tastetBy ? ' af ' + esc(n.tastetBy) : ''}${n.fields.sagsnr ? ' – sag ' + esc(n.fields.sagsnr) : ''}.</div>`);
+    if (n.status === 'tastet' && n.intern) b.push(`<div class="banner info">Intern reparation af eget udstyr – færdig ${dkt(n.faerdigAt)}${n.faerdigBy ? ' af ' + esc(n.faerdigBy) : ''}. Skal ikke faktureres.</div>`);
+    else if (n.status === 'tastet') b.push(`<div class="banner info">Tastet i Ordrestyring ${dkt(n.tastetAt)}${n.tastetBy ? ' af ' + esc(n.tastetBy) : ''}${n.fields.sagsnr ? ' – sag ' + esc(n.fields.sagsnr) : ''}.</div>`);
     $('eBanners').innerHTML = b.join('');
     this.renderActions();
   },
@@ -1006,7 +1047,7 @@ const Editor = {
     let html = `<div class="info">${info}</div>`;
     if (n.status === 'aaben') html += `<button class="primary" id="aDone">✓ Færdig</button>`;
     if (n.status === 'faerdig') html += `<button id="aReopen">Genåbn</button><button class="blue" id="aTast">✓ Tastet i Ordrestyring</button>`;
-    if (n.status === 'tastet') html += `<button id="aUntast">Fortryd "tastet"</button>`;
+    if (n.status === 'tastet') html += n.intern ? `<button id="aReopen">Genåbn</button>` : `<button id="aUntast">Fortryd "tastet"</button>`;
     $('eActions').innerHTML = html;
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('aDone', () => this.done()); on('aReopen', () => this.reopen()); on('aTast', () => markTastet(n.id)); on('aUntast', () => this.untast());
@@ -1051,7 +1092,8 @@ const Editor = {
   },
   validate(){
     const n = this.cur, f = n.fields, miss = [];
-    const need = [['kunde','Kunde'],['model','Model'],['serienr','Serienr.'],['dato','Dato']];
+    const need = [['model','Model'],['serienr','Serienr.'],['dato','Dato']];
+    if (!isIntern(n)) need.unshift(['kunde', isEgen(n) ? 'Betales af (eller sæt "Ingen betaler – intern")' : 'Kunde']);
     need.forEach(([id,l]) => { if (!(f[id]||'').trim()){ miss.push(l); $(id).parentElement.classList.add('missing'); } });
     if (!(parseNum(f.tid) > 0)){ miss.push('Tid (timer)'); $('tid').parentElement.classList.add('missing'); }
     if (!n.rows.some(r => r.fejl.trim()) && !n.strokes.length) miss.push('Fejl / udført arbejde');
@@ -1063,7 +1105,7 @@ const Editor = {
     if (miss.length){ await dialog('Før sedlen kan meldes færdig, mangler:\n\n• ' + miss.join('\n• '), [['OK', true, true]]); return; }
     if (!cfg.name){ const r = await dialog('Skriv dine initialer (gemmes på enheden):', [['Annuller', false], ['OK', true, true]], { placeholder:'fx VSJ' }); if (!r.v || !r.text.trim()) return; LS.set('name', r.text.trim()); }
     const n = this.cur, f = n.fields;
-    const cust = customers(n.id), key = normKunde(f.kunde);
+    const cust = customers(n.id), key = isIntern(n) ? '' : normKunde(f.kunde);
     if (key && !cust.has(key) && key.length >= 3){
       let best = null, bd = 99;
       cust.forEach((name, k) => { const d = levenshtein(key, k); if (d < bd){ bd = d; best = name; } });
@@ -1076,16 +1118,17 @@ const Editor = {
     } else if (key && cust.has(key) && cust.get(key) !== f.kunde.trim()){
       f.kunde = cust.get(key); $('kunde').value = f.kunde; this.changed();    // samme kunde, anden stavemåde → ens navn
     }
-    const ok = await dialog(`Meld sedlen færdig?\n\n${f.kunde} · ${f.model} · SN ${f.serienr}\n${f.tid} timer · ${dmy(f.dato)}${n.afventer ? '\n\nBemærk: "Afventer dele" er sat – den fjernes.' : ''}`, [['Annuller', false], ['✓ Færdig', true, true]]);
+    const ok = await dialog(`Meld sedlen færdig?\n\n${whoLabel(n)} · ${f.model} · SN ${f.serienr}\n${f.tid} timer · ${dmy(f.dato)}${n.afventer ? '\n\nBemærk: "Afventer dele" er sat – den fjernes.' : ''}`, [['Annuller', false], ['✓ Færdig', true, true]]);
     if (!ok) return;
     n.status = 'faerdig'; n.afventer = false; n.faerdigAt = nowIso(); n.faerdigBy = cfg.name;
     n.log.push({ t: nowIso(), by: cfg.name, a: 'færdig' }); n.updated = nowIso();
-    await this.save({ now: true }); toast('✓ Meldt færdig – PDF lægges i Dropbox'); this.close();
+    if (isIntern(n)){ n.status = 'tastet'; n.tastetAt = nowIso(); n.tastetBy = ''; n.log.push({ t: nowIso(), by: cfg.name, a: 'intern – direkte i arkiv' }); }
+    await this.save({ now: true }); toast(isIntern(n) ? '✓ Færdig – intern reparation lagt i arkivet' : '✓ Meldt færdig – PDF lægges i Dropbox'); this.close();
   },
   async reopen(){
     const ok = await dialog('Genåbn sedlen? PDF\'en fjernes fra "Færdige – ikke tastet", indtil den meldes færdig igen.', [['Annuller', false], ['Genåbn', true, true]]);
     if (!ok) return;
-    const n = this.cur; n.status = 'aaben'; n.faerdigAt = null; n.faerdigBy = null; n.log.push({ t: nowIso(), by: cfg.name, a: 'genåbnet' });
+    const n = this.cur; n.status = 'aaben'; n.faerdigAt = null; n.faerdigBy = null; n.tastetAt = null; n.tastetBy = null; n.log.push({ t: nowIso(), by: cfg.name, a: 'genåbnet' });
     await this.save({ now: true }); this.fill();
   },
   async untast(){
@@ -1219,11 +1262,12 @@ $('bTestPrice').addEventListener('click', async () => {
 $('bSyncNow').addEventListener('click', () => { Sync.run(); toast('Synkroniserer…'); });
 $('bBlank').addEventListener('click', async () => download(new Blob([await makePdf(null)], { type:'application/pdf' }), 'Tom-reparationsseddel.pdf'));
 $('bCsv').addEventListener('click', () => {
-  const cols = ['Nr','Status','Afventer dele','Dato','Kunde','Model','Serienr','Sagsnr','Timer','Oprettet','Oprettet af','Færdig','Færdig af','Tastet','Tastet af','Fejl / udført arbejde','Materialer'];
+  const cols = ['Nr','Status','Afventer dele','Dato','Ejer','Kunde / betaler','Model','Serienr','Sagsnr','Timer','Oprettet','Oprettet af','Færdig','Færdig af','Tastet','Tastet af','Fejl / udført arbejde','Materialer'];
   const st = { aaben:'Åben', faerdig:'Færdig - ikke tastet', tastet:'Tastet' };
+  const stOf = n => n.status === 'tastet' && n.intern ? 'Intern (ikke faktureret)' : st[n.status];
   const q = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
   const lines = [...cache.values()].map(r => r.note).filter(n => n.nr).sort((a,b) => a.nr - b.nr).map(n => [
-    fmtNr(n.nr), st[n.status], n.afventer ? 'Ja' : '', dmy(n.fields.dato), n.fields.kunde, n.fields.model, n.fields.serienr, n.fields.sagsnr,
+    fmtNr(n.nr), stOf(n), n.afventer ? 'Ja' : '', dmy(n.fields.dato), isEgen(n) ? 'Eget udstyr' : 'Kunde', isIntern(n) ? 'Intern' : n.fields.kunde, n.fields.model, n.fields.serienr, n.fields.sagsnr,
     String(n.fields.tid||'').replace('.',','), dkt(n.created), n.createdBy, dkt(n.faerdigAt), n.faerdigBy||'', dkt(n.tastetAt), n.tastetBy||'',
     n.rows.map(r => r.fejl).filter(Boolean).join(' | '), n.rows.filter(r => r.mat).map(r => r.mat + (r.antal ? ' x' + r.antal : '') + (r.pris ? ' à ' + r.pris + ' kr' : '')).join(' | ')
   ].map(q).join(';'));
