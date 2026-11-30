@@ -74,6 +74,27 @@ input:focus{outline:none;border-color:var(--accent)}
 .row{border-top:1px solid #d6dce2}
 .row input{border:none;background:transparent;font:inherit;font-size:16px;padding:0 8px;width:100%;min-width:0;color:var(--ink)}
 .row input:focus{outline:2px solid var(--accent);outline-offset:-2px;background:#fff}
+.photos{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+.ph-head{display:flex;align-items:center;gap:8px}.ph-head span{color:var(--muted);font-size:13px;flex:1}
+.ph-head .btn{margin:0;cursor:pointer}
+.ro #phAdd{display:none}
+.ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:8px}
+.ph-grid:empty{display:none}
+.ph{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#e3e7eb;cursor:pointer}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .x{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:15px;line-height:28px;padding:0}
+.ro .ph .x{display:none}
+.ph .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:4px}
+.viewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:25;display:none;align-items:center;justify-content:center}
+.viewer.show{display:flex}.viewer img{max-width:100%;max-height:100%;object-fit:contain}
+.viewer button,.scanner button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;border:none;background:rgba(255,255,255,.2);color:#fff;border-radius:20px;padding:10px 14px;font-size:16px}
+.snrow{display:flex;gap:6px}.snrow input{flex:1;min-width:0}
+.scanbtn{flex:0 0 auto;border:1.5px solid var(--line);background:#fff;border-radius:8px;width:44px;font-size:20px;padding:0}
+.ro .scanbtn{display:none}
+.scanner{position:fixed;inset:0;background:#000;z-index:26;display:none;align-items:center;justify-content:center}
+.scanner.show{display:flex}.scanner video{width:100%;height:100%;object-fit:cover}
+.scanframe{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid #4ade80;border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+.scanhint{position:absolute;bottom:calc(30px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#fff;font-size:15px;padding:0 20px}
 .seg{display:inline-flex;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;align-self:flex-start}
 .seg button{border:none;background:#fff;padding:8px 14px;font-size:14px;color:var(--ink)}
 .seg button.on{background:var(--accent);color:#fff;font-weight:600}
@@ -172,7 +193,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
         <label class="tg" id="internBox" style="display:none"><input type="checkbox" id="intern"> Ingen betaler – intern (slid)</label></div>
       <div class="f kunde w6"><label id="kundeLbl">Kunde <span class="req">*</span></label><input id="kunde" autocomplete="off" list="kundeList"><datalist id="kundeList"></datalist></div>
       <div class="f"><label>Model <span class="req">*</span></label><input id="model" autocomplete="off"></div>
-      <div class="f"><label>Serienr. <span class="req">*</span></label><input id="serienr" autocomplete="off" autocapitalize="characters"></div>
+      <div class="f"><label>Serienr. <span class="req">*</span></label><div class="snrow"><input id="serienr" autocomplete="off" autocapitalize="characters"><button type="button" class="scanbtn" id="bScan" title="Scan stregkode" hidden>▥</button></div></div>
       <div class="f w3"><label>Sagsnr.</label><input id="sagsnr" autocomplete="off" inputmode="numeric"></div>
       <div class="f w3"><label>Dato <span class="req">*</span></label><input id="dato" type="date"></div>
       <div class="f w3"><label>Tid (timer) <span class="req">*</span></label><input id="tid" autocomplete="off" inputmode="decimal" placeholder="fx 3"></div>
@@ -188,6 +209,11 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
     <div class="table" id="table">
       <div class="thead"><div>Fejl / udført arbejde</div><div>Materialer <span style="font-weight:400;text-transform:none">· kr/stk ekskl. moms</span></div><div style="text-align:center">Antal</div></div>
       <div class="rows" id="rows"><canvas id="ink"></canvas></div>
+    </div>
+    <div class="photos" id="photosBox">
+      <div class="ph-head"><b>Billeder</b> <span id="phCount"></span>
+        <label class="btn blue" id="phAdd">📷 Tilføj billede<input type="file" id="phInput" accept="image/*" multiple hidden></label></div>
+      <div class="ph-grid" id="phGrid"></div>
     </div>
   </div>
   <div class="actions" id="eActions"></div>
@@ -226,6 +252,9 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
   </div>
 </section>
 
+<div class="viewer" id="viewer"><img id="viewerImg" alt=""><button id="viewerClose">✕</button></div>
+<div class="scanner" id="scanner"><video id="scanVideo" playsinline muted></video><div class="scanframe"></div>
+  <div class="scanhint">Ret kameraet mod stregkoden på serienummer-mærkatet</div><button id="scanClose">Annuller</button></div>
 <div class="modal" id="modal"><div class="dlg"><p id="mText"></p><div class="in" id="mIn"></div><div class="btns" id="mBtns"></div></div></div>
 <div class="toast" id="toast"></div>
 
@@ -234,7 +263,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.7.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -312,15 +341,17 @@ const DB = {
   db: null,
   open(){
     return new Promise((res, rej) => {
-      const r = indexedDB.open('reparationssedler', 1);
-      r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('notes')) d.createObjectStore('notes', { keyPath:'id' }); };
+      const r = indexedDB.open('reparationssedler', 2);
+      r.onupgradeneeded = () => { const d = r.result;
+        if (!d.objectStoreNames.contains('notes')) d.createObjectStore('notes', { keyPath:'id' });
+        if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos', { keyPath:'id' }); };
       r.onsuccess = () => { this.db = r.result; res(); };
       r.onerror = () => rej(r.error);
     });
   },
-  tx(mode, fn){
+  tx(mode, fn, store){
     return new Promise((res, rej) => {
-      const t = this.db.transaction('notes', mode), s = t.objectStore('notes');
+      const t = this.db.transaction(store || 'notes', mode), s = t.objectStore(store || 'notes');
       let out; const r = fn(s); if (r) r.onsuccess = () => { out = r.result; };
       t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
     });
@@ -328,7 +359,11 @@ const DB = {
   all(){ return this.tx('readonly', s => s.getAll()); },
   get(id){ return this.tx('readonly', s => s.get(id)); },
   put(rec){ return this.tx('readwrite', s => s.put(rec)); },
-  del(id){ return this.tx('readwrite', s => s.delete(id)); }
+  del(id){ return this.tx('readwrite', s => s.delete(id)); },
+  pGet(id){ return this.tx('readonly', s => s.get(id), 'photos'); },
+  pPut(rec){ return this.tx('readwrite', s => s.put(rec), 'photos'); },
+  pDel(id){ return this.tx('readwrite', s => s.delete(id), 'photos'); },
+  pAll(){ return this.tx('readonly', s => s.getAll(), 'photos'); }
 };
 let cache = new Map();   // id -> record (spejl af IDB)
 async function loadCache(){ cache = new Map((await DB.all()).map(r => [r.id, r])); }
@@ -348,6 +383,7 @@ const P = {
   counter:() => cfg.base + '/_system/counter.json',
   conflict:(id) => `${cfg.base}/_system/konflikter/${id}_${Date.now()}.json`,
   faerdig:name => `${cfg.base}/Færdige - ikke tastet/${name}`,
+  photo:  (noteId, pid) => `${cfg.base}/_billeder/${noteId}/${pid}.jpg`,
   hours:  ym => `${cfg.base}/Timer/${ym} ${MONTHS[+ym.slice(5,7)-1]}.txt`,
   arkiv:  (name, y) => `${cfg.base}/Arkiv/${y}/${name}`
 };
@@ -421,6 +457,12 @@ const Dbx = {
     if (!r.ok) await this.fail(r);
     return r.json();
   },
+  async downloadBlob(path){
+    const r = await fetch('https://content.dropboxapi.com/2/files/download', { method:'POST',
+      headers: await this.hdr({ 'Dropbox-API-Arg': headerJson({ path }) }) });
+    if (!r.ok) await this.fail(r);
+    return r.blob();
+  },
   async download(path){
     const r = await fetch('https://content.dropboxapi.com/2/files/download', { method:'POST',
       headers: await this.hdr({ 'Dropbox-API-Arg': headerJson({ path }) }) });
@@ -444,7 +486,7 @@ function newNote(){
 }
 function isEmptyNote(n){
   const f = n.fields;
-  return !n.ejer && !f.kunde && !f.model && !f.serienr && !f.sagsnr && !f.tid && !n.strokes.length && n.rows.every(r => !r.fejl && !r.mat && !r.antal);
+  return !n.ejer && !(n.photos && n.photos.length) && !f.kunde && !f.model && !f.serienr && !f.sagsnr && !f.tid && !n.strokes.length && n.rows.every(r => !r.fejl && !r.mat && !r.antal);
 }
 const isEgen = n => n.ejer === 'egen';
 const isIntern = n => isEgen(n) && !!n.intern;
@@ -564,27 +606,99 @@ function renderPage(n){
   g.restore();
   return c;
 }
-function buildPdf(jpeg, imgW, imgH){
+function buildPdf(pages){   // pages: [{ jpeg, w, h }]
   const enc = new TextEncoder(), parts = [], offsets = []; let len = 0;
   const push = b => { const u = typeof b === 'string' ? enc.encode(b) : b; parts.push(u); len += u.length; };
   const PW = 595.28, PH = 841.89, content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   const obj = (k, body) => { offsets[k] = len; push(`${k} 0 obj\n`); body(); push('\nendobj\n'); };
+  const N = pages.length, pageId = i => 3 + i*3, total = 2 + N*3;
   obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
-  obj(2, () => push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
-  obj(3, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
-  obj(4, () => { push(`<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`); push(jpeg); push('\nendstream'); });
-  obj(5, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
-  const xref = len; let x = 'xref\n0 6\n0000000000 65535 f \n';
-  for (let i=1;i<=5;i++) x += String(offsets[i]).padStart(10,'0') + ' 00000 n \n';
-  push(x + `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  obj(2, () => push(`<< /Type /Pages /Kids [${pages.map((_, i) => pageId(i) + ' 0 R').join(' ')}] /Count ${N} >>`));
+  pages.forEach((pg, i) => {
+    const P = pageId(i);
+    obj(P, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${P+1} 0 R >> >> /Contents ${P+2} 0 R >>`));
+    obj(P+1, () => { push(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`); push(pg.jpeg); push('\nendstream'); });
+    obj(P+2, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+  });
+  const xref = len; let x = `xref\n0 ${total+1}\n0000000000 65535 f \n`;
+  for (let i=1;i<=total;i++) x += String(offsets[i]).padStart(10,'0') + ' 00000 n \n';
+  push(x + `trailer\n<< /Size ${total+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   const out = new Uint8Array(len); let o = 0; parts.forEach(p => { out.set(p, o); o += p.length; }); return out;
 }
-async function makePdf(n){
-  const c = renderPage(n);
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
-  return buildPdf(new Uint8Array(await blob.arrayBuffer()), c.width, c.height);
+const toJpeg = async c => new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))).arrayBuffer());
+async function renderPhotoPage(n){
+  const list = (n.photos || []).slice(0, 6), imgs = [];
+  for (const ph of list){ try { const b = await Photos.blob(n.id, ph.id); if (b) imgs.push(await createImageBitmap(b)); } catch(_){} }
+  if (!imgs.length) return null;
+  const W = 1240, H = 1754, M = 60, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,W,H);
+  g.fillStyle = '#1b1f24'; g.font = '700 34px system-ui, sans-serif'; g.fillText(`Billeder – ${fmtNr(n.nr)}`, M, M+30);
+  g.font = '400 20px system-ui, sans-serif'; g.fillStyle = '#5d6874';
+  g.fillText(`${whoLabel(n)} · ${n.fields.model || ''} · SN ${n.fields.serienr || ''}${n.photos.length > 6 ? `  (${n.photos.length - 6} flere billeder i Dropbox)` : ''}`, M, M+66);
+  const cols = 2, rows = 3, gap = 24, top = M + 96, cw = (W - 2*M - gap) / cols, ch = (H - top - M - gap*2) / rows;
+  imgs.forEach((im, i) => {
+    const x = M + (i % cols) * (cw + gap), y = top + Math.floor(i / cols) * (ch + gap), s = Math.min(cw / im.width, ch / im.height);
+    const w = im.width * s, h = im.height * s; g.drawImage(im, x + (cw - w)/2, y + (ch - h)/2, w, h);
+    g.strokeStyle = '#d6dce2'; g.lineWidth = 2; g.strokeRect(x, y, cw, ch);
+  });
+  return c;
 }
+async function makePdf(n){
+  const c = renderPage(n), pages = [{ jpeg: await toJpeg(c), w: c.width, h: c.height }];
+  if (n && n.photos && n.photos.length){ const pc = await renderPhotoPage(n); if (pc) pages.push({ jpeg: await toJpeg(pc), w: pc.width, h: pc.height }); }
+  return buildPdf(pages);
+}
+
+/* =====================================================================
+   BILLEDER – gemmes lokalt (IndexedDB) indtil de er sendt til Dropbox
+   ===================================================================== */
+const Photos = {
+  urls: new Map(),
+  async resize(file){
+    let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch(_) { bmp = await createImageBitmap(file); }
+    const MAX = 1600, s = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+    return { blob, w: c.width, h: c.height };
+  },
+  async add(n, files){
+    for (const f of files){
+      if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|webp)$/i.test(f.name)) continue;
+      if ((n.photos || []).length >= 20){ toast('Højst 20 billeder pr. seddel'); break; }
+      try {
+        const r = await this.resize(f), id = uuid().replace(/-/g,'').slice(0, 12);
+        await DB.pPut({ id, noteId: n.id, blob: r.blob, uploaded: false });
+        (n.photos = n.photos || []).push({ id, w: r.w, h: r.h, added: nowIso(), by: cfg.name });
+      } catch (e) { toast('Kunne ikke læse billedet: ' + e.message, 4000); }
+    }
+  },
+  async blob(noteId, pid){
+    const rec = await DB.pGet(pid); if (rec && rec.blob) return rec.blob;
+    if (!Dbx.linked) return null;
+    try { const b = await Dbx.downloadBlob(P.photo(noteId, pid)); await DB.pPut({ id: pid, noteId, blob: b, uploaded: true }); return b; } catch(_) { return null; }
+  },
+  async url(noteId, pid){
+    if (this.urls.has(pid)) return this.urls.get(pid);
+    const b = await this.blob(noteId, pid); if (!b) return null;
+    const u = URL.createObjectURL(b); this.urls.set(pid, u); return u;
+  },
+  /* Send billeder der ikke er sendt endnu, og slet dem der er fjernet */
+  async sync(n, rec){
+    for (const ph of (n.photos || [])){
+      const loc = await DB.pGet(ph.id);
+      if (loc && loc.blob && !loc.uploaded){
+        await Dbx.upload(P.photo(n.id, ph.id), loc.blob, { '.tag':'overwrite' });
+        loc.uploaded = true; await DB.pPut(loc);
+      }
+    }
+    const gone = rec.removedPhotos || [];
+    for (const pid of gone){ try { await Dbx.rpc('files/delete_v2', { path: P.photo(n.id, pid) }); } catch (e) { if (!isNotFound(e)) throw e; } await DB.pDel(pid).catch(() => {}); }
+    if (gone.length){ const r2 = cache.get(n.id); r2.removedPhotos = (r2.removedPhotos || []).filter(x => !gone.includes(x)); await putRec(r2); }
+  },
+  pendingCount(){ return 0; }
+};
 
 /* =====================================================================
    SYNKRONISERING
@@ -656,6 +770,7 @@ const Sync = {
         n.nr = await this.nextNr();
         await this.patchNote(n.id, { nr: n.nr });
       }
+      await Photos.sync(n, cache.get(n.id));          // billeder først (PDF og kopier bruger dem)
       // PDF-håndtering ud fra status
       const want = desiredPdfPath(n), stamp = n.contentRev + ':' + n.status + ':' + n.nr;
       if (!want && n.pdfPath){
@@ -691,7 +806,20 @@ const Sync = {
         }
         n.kundePdfPath = kWant; n.kundePdfStamp = kStamp;
       }
-      await this.patchNote(n.id, { pdfPath: n.pdfPath, pdfStamp: n.pdfStamp, kundePdfPath: n.kundePdfPath, kundePdfStamp: n.kundePdfStamp });
+      // Billeder i kundearkivet: .../<serienr>/R-xxxx_billeder/
+      const phIds = (n.photos || []).map(p => p.id).join(',');
+      const kpWant = kWant && phIds ? kWant.replace(/\/[^\/]+$/, '') + `/${fmtNr(n.nr)}_billeder` : null;
+      if ((kpWant || null) !== (n.kundePhotosPath || null) || (kpWant && n.kundePhotosStamp !== phIds)){
+        if (n.kundePhotosPath){ try { await Dbx.rpc('files/delete_v2', { path: n.kundePhotosPath }); } catch (e) { if (!isNotFound(e)) throw e; } }
+        if (kpWant){
+          for (const [i, ph] of (n.photos || []).entries()){
+            try { await Dbx.rpc('files/copy_v2', { from_path: P.photo(n.id, ph.id), to_path: `${kpWant}/billede-${i+1}.jpg`, autorename: false }); }
+            catch (e) { if (!isConflict(e)) throw e; }
+          }
+        }
+        n.kundePhotosPath = kpWant; n.kundePhotosStamp = kpWant ? phIds : null;
+      }
+      await this.patchNote(n.id, { pdfPath: n.pdfPath, pdfStamp: n.pdfStamp, kundePdfPath: n.kundePdfPath, kundePdfStamp: n.kundePdfStamp, kundePhotosPath: n.kundePhotosPath, kundePhotosStamp: n.kundePhotosStamp });
       rec = cache.get(n.id);
       const body = JSON.stringify(rec.note);
       let meta;
@@ -752,7 +880,10 @@ const Sync = {
     for (const rec of cache.values()){
       if (rec.dirty || !rec.note.nr) continue;
       const want = desiredKundePath(rec.note);
-      if ((want || null) !== (rec.note.kundePdfPath || null) || (want && rec.note.kundePdfStamp !== String(rec.note.contentRev))){
+      const phIds = (rec.note.photos || []).map(p => p.id).join(',');
+      const pWant = want && phIds ? want.replace(/\/[^\/]+$/, '') + `/${fmtNr(rec.note.nr)}_billeder` : null;
+      if ((want || null) !== (rec.note.kundePdfPath || null) || (want && rec.note.kundePdfStamp !== String(rec.note.contentRev))
+          || (pWant || null) !== (rec.note.kundePhotosPath || null) || (pWant && rec.note.kundePhotosStamp !== phIds)){
         rec.dirty = true; rec.ver = (rec.ver||0) + 1; await putRec(rec); n++;
         if (n >= 25) break;            // i portioner
       }
@@ -800,6 +931,7 @@ function mergeNotes(mine, theirs){
   if (rank[theirs.status] > rank[m.status]){ ['status','faerdigAt','faerdigBy','tastetAt','tastetBy'].forEach(k => m[k] = theirs[k]); }
   m.afventer = m.status === 'aaben' && (m.afventer || theirs.afventer);
   if (!m.ejer && theirs.ejer){ m.ejer = theirs.ejer; m.intern = theirs.intern; }
+  const phs = new Map([...(theirs.photos || []), ...(m.photos || [])].map(p => [p.id, p])); m.photos = [...phs.values()].sort((a,b) => a.added.localeCompare(b.added));
   m.nr = m.nr || theirs.nr;
   const logs = new Map([...(theirs.log||[]), ...(m.log||[])].map(l => [l.t + l.a, l])); m.log = [...logs.values()].sort((a,b) => a.t.localeCompare(b.t));
   m.contentRev = Math.max(m.contentRev||0, theirs.contentRev||0) + 1;
@@ -1009,6 +1141,55 @@ const Price = {
 };
 
 /* =====================================================================
+   STREGKODE-SCANNER (serienummer) – BarcodeDetector (Chrome/Android)
+   ===================================================================== */
+const Scanner = {
+  stream: null, timer: null,
+  supported(){ return 'BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia; },
+  init(){
+    if (!this.supported()) return;
+    $('bScan').hidden = false;
+    $('bScan').onclick = () => this.open();
+    $('scanClose').onclick = () => this.close();
+  },
+  async open(){
+    let det;
+    try { det = new BarcodeDetector({ formats: ['code_128','code_39','code_93','qr_code','data_matrix','ean_13','itf'] }); }
+    catch (_) { try { det = new BarcodeDetector(); } catch (e) { toast('Scanner ikke understøttet her'); return; } }
+    try { this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } }, audio: false }); }
+    catch (e) { dialog('Kunne ikke åbne kameraet: ' + e.message + '\n\nTjek at browseren har lov til at bruge kameraet.', [['OK', true, true]]); return; }
+    const v = $('scanVideo'); v.srcObject = this.stream; await v.play().catch(() => {});
+    $('scanner').classList.add('show');
+    const seen = new Map();
+    const tick = async () => {
+      if (!this.stream) return;
+      try {
+        const codes = await det.detect(v);
+        for (const c of codes){ const val = (c.rawValue || '').trim().toUpperCase(); if (val.length >= 6) seen.set(val, (seen.get(val) || 0) + 1); }
+        // Pioneer-serienumre ser typisk sådan ud: 4 bogstaver + 6 cifre + 2 bogstaver (fx CJMP011279EH)
+        const vals = [...seen.keys()], pio = vals.find(x => /^[A-Z]{4}\d{6}[A-Z]{2}$/.test(x));
+        if (pio) return this.done(pio);
+        if (vals.length && [...seen.values()].some(n => n >= 3)){
+          const best = vals.sort((a,b) => seen.get(b) - seen.get(a));
+          this.close();
+          if (best.length === 1){ const ok = await dialog(`Fundet: ${best[0]}\n\nBrug som serienummer?`, [['Nej', false], ['Brug', true, true]]); if (ok) this.fill(best[0]); }
+          else { const r = await dialog('Fandt flere stregkoder:\n' + best.slice(0,3).map((x,i) => `${i+1}. ${x}`).join('\n'), [['Annuller', -1], ...best.slice(0,3).map((x,i) => [`Brug ${i+1}`, i, i === 0])]); if (r >= 0) this.fill(best[r]); }
+          return;
+        }
+      } catch (_) {}
+      this.timer = setTimeout(tick, 250);
+    };
+    tick();
+  },
+  done(val){ this.close(); this.fill(val); toast('Serienummer scannet: ' + val); },
+  fill(val){ const i = $('serienr'); i.value = val; i.dispatchEvent(new Event('input', { bubbles: true })); },
+  close(){
+    clearTimeout(this.timer); $('scanner').classList.remove('show');
+    if (this.stream){ this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+  }
+};
+
+/* =====================================================================
    EDITOR
    ===================================================================== */
 const Editor = {
@@ -1051,6 +1232,25 @@ const Editor = {
       this.cur.ejer = b.dataset.e === 'egen' ? 'egen' : undefined; if (!this.cur.ejer) this.cur.intern = false; this.renderEjer(); this.changed(); });
     $('intern').addEventListener('change', () => { if (!this.cur) return; this.cur.intern = $('intern').checked; if (this.cur.intern){ this.cur.fields.kunde = ''; $('kunde').value = ''; } this.renderEjer(); this.changed(); });
     this.initPen();
+    $('phInput').addEventListener('change', async e => {
+      const files = [...e.target.files]; e.target.value = ''; if (!files.length || !this.cur || this.readOnly()) return;
+      toast('Behandler billede…'); await Photos.add(this.cur, files); this.changed(); this.renderPhotos();
+    });
+    $('phGrid').addEventListener('click', async e => {
+      const del = e.target.closest('[data-del]');
+      if (del){
+        e.stopPropagation(); if (this.readOnly()) return;
+        const ok = await dialog('Fjern billedet fra sedlen?', [['Annuller', false], ['Fjern', true, true]]); if (!ok) return;
+        const pid = del.dataset.del; this.cur.photos = (this.cur.photos || []).filter(p => p.id !== pid);
+        const rec = cache.get(this.cur.id); rec.removedPhotos = [...(rec.removedPhotos || []), pid]; await putRec(rec);
+        this.changed(); this.renderPhotos(); return;
+      }
+      const ph = e.target.closest('.ph'); if (!ph) return;
+      const u = await Photos.url(this.cur.id, ph.dataset.pid); if (!u) return;
+      $('viewerImg').src = u; $('viewer').classList.add('show');
+    });
+    $('viewer').addEventListener('click', () => $('viewer').classList.remove('show'));
+    Scanner.init();
     window.addEventListener('resize', () => { if (this.cur) this.layout(); });
     $('bBack').addEventListener('click', () => this.close());
     $('bMenu').addEventListener('click', () => this.menu());
@@ -1087,7 +1287,19 @@ const Editor = {
     $('eWrap').classList.toggle('ro', ro);
     $('eWrap').querySelectorAll('input, textarea').forEach(i => i.disabled = ro);
     document.body.classList.toggle('pen-device', this.penSeen && !ro);
-    this.renderEjer(); this.renderHead(); this.renderHist(); this.layout();
+    this.renderEjer(); this.renderHead(); this.renderHist(); this.layout(); this.renderPhotos();
+  },
+  async renderPhotos(){
+    const n = this.cur, list = n.photos || [], grid = $('phGrid');
+    $('phCount').textContent = list.length ? `(${list.length})` : '';
+    grid.innerHTML = list.map(p => `<div class="ph" data-pid="${p.id}"><div class="wait">Henter…</div><button class="x" data-del="${p.id}" aria-label="Fjern">✕</button></div>`).join('');
+    for (const p of list){
+      const u = await Photos.url(n.id, p.id), el = grid.querySelector(`[data-pid="${p.id}"]`);
+      if (!el || !this.cur || this.cur.id !== n.id) continue;
+      const w = el.querySelector('.wait');
+      if (u){ const img = document.createElement('img'); img.src = u; img.alt = ''; w.replaceWith(img); }
+      else w.textContent = 'Ikke hentet (offline)';
+    }
   },
   autoEgen(){
     const n = this.cur, sn = normSN(n.fields.serienr); if (sn.length < 4 || isEgen(n) || n.fields.kunde) return;
@@ -1145,7 +1357,7 @@ const Editor = {
     const rec = cache.get(n.id) || { id: n.id, rev: null, ver: 0 };
     if (this._contentDirty){ n.contentRev = (rec.note ? rec.note.contentRev : n.contentRev) + 1; this._contentDirty = false; }
     // behold system-felter fra cachen (nr, pdf) som synk kan have sat imens
-    if (rec.note){ n.nr = n.nr || rec.note.nr; n.pdfPath = rec.note.pdfPath; n.pdfStamp = rec.note.pdfStamp; n.kundePdfPath = rec.note.kundePdfPath; n.kundePdfStamp = rec.note.kundePdfStamp; }
+    if (rec.note){ n.nr = n.nr || rec.note.nr; n.pdfPath = rec.note.pdfPath; n.pdfStamp = rec.note.pdfStamp; n.kundePdfPath = rec.note.kundePdfPath; n.kundePdfStamp = rec.note.kundePdfStamp; n.kundePhotosPath = rec.note.kundePhotosPath; n.kundePhotosStamp = rec.note.kundePhotosStamp; }
     rec.note = JSON.parse(JSON.stringify(n)); rec.dirty = true; rec.ver = (rec.ver||0) + 1;
     await putRec(rec);
     this.renderActions();
