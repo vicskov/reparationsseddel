@@ -234,7 +234,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -611,7 +611,27 @@ const Sync = {
       if (this.again){ this.again = false; this.soon(500); }
     }
   },
+  /* Find den delte mappe i brugerens Dropbox (ligger ofte i roden hos den man har delt med) */
+  async findBase(){
+    let res;
+    try { res = await Dbx.rpc('files/search_v2', { query: 'counter.json', options: { filename_only: true, max_results: 50 } }); }
+    catch (_) { return false; }
+    const bases = [...new Set((res.matches || []).map(m => ((m.metadata || {}).metadata || {}).path_display || '')
+      .filter(p => /\/_system\/counter\.json$/i.test(p)).map(p => p.replace(/\/_system\/counter\.json$/i, '')))];
+    if (bases.length === 1 && bases[0].toLowerCase() !== cfg.base.toLowerCase()){
+      LS.set('base', bases[0]); LS.del('cursor'); toast('Fandt mappen i din Dropbox: ' + bases[0], 5000); return true;
+    }
+    this.baseCandidates = bases; return false;
+  },
   async nextNr(){
+    if (LS.get('baseOk') !== cfg.base && LS.get('allowNewBase') !== cfg.base){
+      try { await Dbx.rpc('files/get_metadata', { path: P.counter() }); LS.set('baseOk', cfg.base); }
+      catch (e) {
+        if (!isNotFound(e)) throw e;
+        this.baseMissing = true;
+        throw new Error('Mappen ' + cfg.base + ' findes ikke i din Dropbox – sedler gemmes på enheden, indtil mappen er fundet');
+      }
+    }
     for (let attempt = 0; attempt < 8; attempt++){
       let meta = null, cur = { next: 1 };
       try { meta = await Dbx.rpc('files/get_metadata', { path: P.counter() }); cur = JSON.parse(await Dbx.download(P.counter())); }
@@ -746,7 +766,11 @@ const Sync = {
       else res = await Dbx.rpc('files/list_folder', { path: P.data(), recursive: false, limit: 2000 });
     } catch (e) {
       if (cursor && e instanceof DbxError && e.status === 409){ LS.del('cursor'); return this.pull(); }
-      if (isNotFound(e)) return;     // mappen findes ikke endnu
+      if (isNotFound(e)){
+        if (LS.get('allowNewBase') === cfg.base) return;          // brugeren har valgt at oprette en ny mappe her
+        if (await this.findBase()) return this.pull();
+        this.baseMissing = true; return;
+      }
       throw e;
     }
     entries.push(...res.entries);
@@ -761,7 +785,7 @@ const Sync = {
       await putRec({ id, note, rev: e.rev, dirty: false, ver: cur ? cur.ver : 0 });
       if (Editor.cur && Editor.cur.id === id) Editor.reloadFromCache();
     }
-    LS.set('cursor', res.cursor);
+    LS.set('cursor', res.cursor); this.baseMissing = false; LS.set('baseOk', cfg.base);
   }
 };
 
@@ -886,6 +910,10 @@ function renderListBanners(){
   const b = [];
   if (!cfg.name) b.push(`<div class="banner warn">Skriv dit navn eller initialer under <button class="link" data-go="settings">Indstillinger</button>, så det fremgår hvem der har lavet sedlen.</div>`);
   if (!cfg.appKey) b.push(`<div class="banner err">Dropbox er ikke sat op (App key mangler). Sedler gemmes kun på denne enhed. <button class="link" data-go="settings">Indstillinger</button></div>`);
+  else if (Dbx.linked && Sync.baseMissing) b.push(`<div class="banner err"><b>Kan ikke finde mappen ${esc(cfg.base)} i din Dropbox.</b><br>
+    Har du accepteret delingen og tilføjet mappen til din Dropbox? Skriv stien, som den ser ud hos dig, under <button class="link" data-go="settings">Indstillinger → Avanceret</button>.
+    ${Sync.baseCandidates && Sync.baseCandidates.length > 1 ? '<br>Fundne mapper: ' + Sync.baseCandidates.map(esc).join(', ') : ''}
+    Dine sedler er gemt sikkert på denne enhed imens.<br><button class="link" id="bNewBase">Det er første gang – opret en ny tom mappe her</button></div>`);
   else if (!Dbx.linked) b.push(`<div class="banner err"><b>Ikke forbundet til Dropbox.</b> Sedler gemmes kun på denne enhed, indtil du logger ind. <button class="link" data-go="settings">Log ind</button></div>`);
   let oldN = 0; cache.forEach(r => { if (r.note.status === 'aaben' && r.note.nr && daysSince(r.note.created) >= OLD_DAYS) oldN++; });
   if (oldN) b.push(`<div class="banner warn">${oldN} åben${oldN>1?'e':''} seddel${oldN>1?'er':''} er over ${OLD_DAYS} dage gammel – mangler de at blive gjort færdige?</div>`);
@@ -903,7 +931,13 @@ $('list').addEventListener('click', async e => {
   if (li.dataset.unit){ kView = { level:'enhed', key: kView.key, sn: li.dataset.unit }; renderList(); window.scrollTo(0,0); return; }
   if (li.dataset.id) Editor.open(li.dataset.id);
 });
-document.addEventListener('click', e => { const g = e.target.closest('[data-go="settings"]'); if (g) showSettings(); });
+document.addEventListener('click', async e => {
+  const g = e.target.closest('[data-go="settings"]'); if (g) showSettings();
+  if (e.target.id === 'bNewBase'){
+    const ok = await dialog(`Opret en NY tom mappe ${cfg.base} i din Dropbox?\n\nGør det kun hvis I ikke har sedler i forvejen. Har en kollega delt en mappe med dig, så skal du i stedet skrive dens sti under Indstillinger.`, [['Annuller', false], ['Opret ny mappe', true, true]]);
+    if (ok){ LS.set('allowNewBase', cfg.base); Sync.baseMissing = false; Sync.run(); }
+  }
+});
 $('bNew').addEventListener('click', () => Editor.create());
 $('bSettings').addEventListener('click', showSettings);
 
@@ -1286,7 +1320,7 @@ $('bSaveAdv').addEventListener('click', () => {
   const k = $('sKey').value.trim(), b = $('sBase').value.trim(), st = $('sShop').value.trim();
   if (st !== (LS.get('shopToken') || DEFAULT_SHOP_TOKEN)){ LS.set('shopToken', st); Price.cache.clear(); }
   if (k !== cfg.appKey){ LS.set('appKey', k); Dbx.logout(); }
-  if (b && b !== cfg.base){ LS.set('base', b.startsWith('/') ? b : '/' + b); LS.del('cursor'); }
+  if (b && b !== cfg.base){ LS.set('base', b.startsWith('/') ? b : '/' + b); LS.del('cursor'); Sync.baseMissing = false; setTimeout(() => Sync.run(), 100); }
   toast('Gemt'); renderSettings(); refreshViews();
 });
 $('bSetBack').addEventListener('click', () => { show('vList'); refreshViews(); if (location.hash === '#indstillinger') history.back(); });
