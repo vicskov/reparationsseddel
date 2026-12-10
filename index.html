@@ -101,6 +101,13 @@ input:focus{outline:none;border-color:var(--accent)}
 .f.ejer{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .f.ejer label.tg{font-size:15px}
 .fc{position:relative;min-width:0;height:100%}
+.fc .tick{display:none;position:absolute;left:5px;top:50%;transform:translateY(-50%);z-index:2;width:24px;height:24px;border-radius:50%;border:2px solid #9aa6b2;background:#fff;padding:0;font-size:15px;line-height:20px;color:#fff;font-weight:700}
+.row.has-text .fc .tick{display:block}
+.row.has-text .fc textarea{padding-left:34px}
+.row.done .fc .tick{background:var(--ok);border-color:var(--ok)}
+.row.done .fc .tick::after{content:'✓'}
+.row.done .fc{background:#e7f5ec}
+.ro .fc .tick{pointer-events:none}
 .fc textarea{display:block;width:100%;height:100%;border:none;background:transparent;resize:none;font:inherit;font-size:15px;line-height:1.25;padding:5px 8px;color:var(--ink);overflow:hidden;box-sizing:border-box}
 .fc textarea:not(.open){line-height:1.2;padding-bottom:0;max-height:calc(2.4em + 4px)}
 .fc textarea.open{position:absolute;left:0;top:0;z-index:4;background:#fff;outline:2px solid var(--accent);border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.18);overflow:auto;font-size:16px}
@@ -263,7 +270,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -593,7 +600,8 @@ function renderPage(n){
     g.fillStyle = '#1b1f24';
     n.rows.forEach((r,i) => {
       const yc = headH + (i+0.5)*ROW_H;
-      if (r.fejl) drawWrapped(g, r.fejl, COLX[0]+12, yc, COLX[1]-COLX[0]-24, ROW_H - 8);
+      if (r.fejl && r.done){ g.save(); g.fillStyle = '#1e7a3c'; g.font = '700 30px system-ui, sans-serif'; g.fillText('✓', COLX[0]+10, yc); g.restore(); }
+      if (r.fejl) drawWrapped(g, r.fejl, COLX[0] + (r.done ? 46 : 12), yc, COLX[1]-COLX[0]-(r.done ? 58 : 24), ROW_H - 8);
       let matW = COLX[2]-COLX[1]-24;
       if (r.pris){ g.font = '400 22px system-ui, sans-serif'; const pt = r.pris + ' kr'; const pw = g.measureText(pt).width;
         g.fillStyle = '#4a5560'; g.textAlign = 'right'; g.fillText(pt, COLX[2]-10, yc); g.textAlign = 'left'; g.fillStyle = '#1b1f24'; matW -= pw + 14; }
@@ -924,7 +932,7 @@ function mergeNotes(mine, theirs){
   const m = JSON.parse(JSON.stringify(mine));
   for (const k of Object.keys(m.fields)) if (!(m.fields[k]||'').trim() && (theirs.fields[k]||'').trim()) m.fields[k] = theirs.fields[k];
   m.rows = m.rows.map((r, i) => { const t = (theirs.rows||[])[i] || {}; const usePris = r.pris ? r : t;
-    return { fejl: r.fejl || t.fejl || '', mat: r.mat || t.mat || '', antal: r.antal || t.antal || '', pris: usePris.pris || '', prisAuto: usePris.prisAuto, prisTitel: usePris.prisTitel }; });
+    return { fejl: r.fejl || t.fejl || '', mat: r.mat || t.mat || '', antal: r.antal || t.antal || '', pris: usePris.pris || '', prisAuto: usePris.prisAuto, prisTitel: usePris.prisTitel, done: !!(r.done || t.done) }; });
   const seen = new Set(m.strokes.map(x => JSON.stringify(x.p.slice(0,3))));
   (theirs.strokes||[]).forEach(x => { const k = JSON.stringify(x.p.slice(0,3)); if (!seen.has(k)){ seen.add(k); m.strokes.push(x); } });
   const rank = { aaben:0, faerdig:1, tastet:2 };
@@ -1198,13 +1206,14 @@ const Editor = {
     const rows = $('rows');
     for (let i=0;i<ROWS;i++){
       const row = document.createElement('div'); row.className = 'row'; row.dataset.i = i;
-      row.innerHTML = `<div class="fc"><textarea data-k="fejl" rows="2" autocomplete="off" spellcheck="true"></textarea></div><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
+      row.innerHTML = `<div class="fc"><button type="button" class="tick" aria-label="Kryds af"></button><textarea data-k="fejl" rows="2" autocomplete="off" spellcheck="true"></textarea></div><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
         <div class="q"><button data-d="-1" aria-label="Minus">−</button><input data-k="antal" inputmode="numeric" autocomplete="off"><button data-d="1" aria-label="Plus">+</button></div>`;
       rows.appendChild(row);
     }
     rows.addEventListener('input', e => {
       const inp = e.target.closest('input, textarea'); if (!inp || !this.cur) return;
-      if (inp.tagName === 'TEXTAREA'){ if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\n+/g, ' '); this.growFejl(inp); }
+      if (inp.tagName === 'TEXTAREA'){ if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\n+/g, ' '); this.growFejl(inp);
+        const rw = inp.closest('.row'), has = !!inp.value.trim(); rw.classList.toggle('has-text', has); if (!has) rw.classList.remove('done'); }
       const i = +inp.closest('.row').dataset.i, k = inp.dataset.k, r = this.cur.rows[i];
       r[k] = inp.value;
       if (k === 'pris') r.prisAuto = false;
@@ -1218,6 +1227,9 @@ const Editor = {
         const next = e.target.closest('.row').nextElementSibling; const ta = next && next.querySelector('textarea'); if (ta) ta.focus(); else e.target.blur(); }
     });
     rows.addEventListener('click', e => {
+      const tk = e.target.closest('.tick');
+      if (tk){ if (!this.cur || this.readOnly()) return; const rw = tk.closest('.row'), r = this.cur.rows[+rw.dataset.i];
+        r.done = !r.done; rw.classList.toggle('done', r.done); this.changed(); return; }
       const b = e.target.closest('button[data-d]'); if (!b || !this.cur || this.readOnly()) return;
       const i = +b.closest('.row').dataset.i, r = this.cur.rows[i];
       const v = parseNum(r.antal) + (+b.dataset.d); r.antal = v > 0 ? String(v) : '';
@@ -1281,6 +1293,7 @@ const Editor = {
     [...$('rows').querySelectorAll('.row')].forEach((row, i) => {
       const r = n.rows[i] || { fejl:'', mat:'', antal:'' };
       row.querySelector('[data-k=fejl]').value = r.fejl; row.querySelector('[data-k=mat]').value = r.mat; row.querySelector('[data-k=antal]').value = r.antal;
+      row.classList.toggle('has-text', !!(r.fejl||'').trim()); row.classList.toggle('done', !!r.done && !!(r.fejl||'').trim());
       const pi = row.querySelector('[data-k=pris]'); pi.value = r.pris || ''; pi.title = r.prisTitel ? r.prisTitel + ' – stykpris ekskl. moms' : 'Stykpris ekskl. moms';
     });
     const ro = this.readOnly();
@@ -1385,6 +1398,11 @@ const Editor = {
   async done(){
     try { await Price.fillMissing(this.cur); } catch(_){}
     const miss = this.validate();
+    const open = this.cur.rows.filter(r => (r.fejl||'').trim() && !r.done);
+    if (!miss.length && open.length && this.cur.rows.some(r => r.done)){
+      const go = await dialog(`${open.length} fejl er ikke krydset af:\n\n• ${open.map(r => r.fejl.trim().slice(0,40)).join('\n• ')}\n\nMeld færdig alligevel?`, [['Tilbage', false], ['Meld færdig', true, true]]);
+      if (!go) return;
+    }
     if (miss.length){ await dialog('Før sedlen kan meldes færdig, mangler:\n\n• ' + miss.join('\n• '), [['OK', true, true]]); return; }
     if (!cfg.name){ const r = await dialog('Skriv dine initialer (gemmes på enheden):', [['Annuller', false], ['OK', true, true]], { placeholder:'fx VSJ' }); if (!r.v || !r.text.trim()) return; LS.set('name', r.text.trim()); }
     const n = this.cur, f = n.fields;
