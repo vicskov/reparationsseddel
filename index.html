@@ -143,6 +143,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 .dlg{background:#fff;border-radius:12px;padding:18px;max-width:440px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)}
 .dlg p{margin:0 0 12px;font-size:16px;line-height:1.4;white-space:pre-line}
 .dlg .in{margin-bottom:12px}
+.dlg .btns.stack{flex-direction:column;align-items:stretch}.dlg .btns.stack button{text-align:left;font-size:14px}
 .dlg .btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .dlg button{border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:10px 16px;font-size:15px}
 .dlg button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
@@ -233,6 +234,8 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
     <div class="card">
       <h2>Dig</h2>
       <div class="f"><label>Navn eller initialer (vises på sedlerne)</label><input id="sName" autocomplete="off"></div>
+      <label class="tg" style="margin-top:10px"><input type="checkbox" id="sSuggest"> Foreslå reservedele når en fejl krydses af</label>
+      <p style="font-size:13px;color:#5d6874;margin:4px 0 0">Gælder kun denne enhed. Forslagene kommer fra jeres egne sedler og webshoppens dele til modellen.</p>
     </div>
     <div class="card" id="dbxCard"></div>
     <div class="card">
@@ -270,7 +273,7 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
@@ -320,8 +323,9 @@ const clean = s => (s||'').trim().replace(/[\\/:*?"<>|#%]+/g,'').replace(/\s+/g,
 const parseNum = s => { const n = parseFloat(String(s||'').replace(',','.')); return isNaN(n) ? 0 : n; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function toast(msg, ms=2500){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
-function dialog(text, buttons, input){
+function dialog(text, buttons, input, stacked){
   return new Promise(res => {
+    $('mBtns').classList.toggle('stack', !!stacked);
     $('mText').textContent = text;
     const inBox = $('mIn'); inBox.innerHTML = '';
     let inp = null;
@@ -749,8 +753,12 @@ const Sync = {
     try {
       await this.push();
       await this.pull();
-      try { await this.writeHours(); } catch (e) { console.warn('timer-fil', e); }
-      try { if (await this.ensureArchive()) this.again = true; } catch (e) { console.warn('kundearkiv', e); }
+      const baseOk = !this.baseMissing && (LS.get('baseOk') === cfg.base || LS.get('allowNewBase') === cfg.base);
+      if (baseOk){      // skriv aldrig filer i en mappe der ikke er bekræftet
+        try { await this.writeHours(); } catch (e) { console.warn('timer-fil', e); }
+        try { await this.writeStatus(); } catch (e) { console.warn('oversigt', e); }
+        try { if (await this.ensureArchive()) this.again = true; } catch (e) { console.warn('kundearkiv', e); }
+      }
       this.lastOk = Date.now(); this.lastErr = null;
     } catch (e) {
       this.lastErr = e; console.warn('sync', e);
@@ -882,6 +890,21 @@ const Sync = {
   },
   /* Månedsfil med timer pr. medarbejder: Timer/ÅÅÅÅ-MM måned.txt
      Sedlen tæller i den måned den meldes færdig; timerne går til den der oprettede sedlen. */
+  /* _system/oversigt.txt – åbne og ikke-tastede sedler (læses af mandagsmailen) */
+  async writeStatus(){
+    const notes = [...cache.values()].map(r => r.note).filter(n => n.nr);
+    const d = iso => iso ? iso.slice(0,10) : '';
+    const line = (n, when) => [fmtNr(n.nr), when, whoLabel(n), n.fields.model || '', 'SN ' + (n.fields.serienr || ''),
+      n.afventer ? 'AFVENTER DELE' : '', n.createdBy ? 'af ' + n.createdBy : ''].filter(Boolean).join(' | ');
+    const open = notes.filter(n => n.status === 'aaben').sort((a,b) => a.created.localeCompare(b.created));
+    const fae = notes.filter(n => n.status === 'faerdig').sort((a,b) => (a.faerdigAt||'').localeCompare(b.faerdigAt||''));
+    const body = ['OVERSIGT OVER REPARATIONSSEDLER', '', `ÅBNE (${open.length}) – dato = oprettet`, ...open.map(n => line(n, 'oprettet ' + d(n.created))),
+      '', `FÆRDIGE – IKKE TASTET I ORDRESTYRING (${fae.length}) – dato = meldt færdig`, ...fae.map(n => line(n, 'færdig ' + d(n.faerdigAt)))].join('\r\n');
+    const today = new Date().toISOString().slice(0,10);
+    if (LS.get('statusSent') === body && LS.get('statusDay') === today) return;
+    await Dbx.upload(cfg.base + '/_system/oversigt.txt', '\ufeff' + body + `\r\n\r\nOpdateret ${new Date().toISOString()}\r\n`, { '.tag':'overwrite' });
+    LS.set('statusSent', body); LS.set('statusDay', today);
+  },
   async writeHours(){
     const months = {};
     cache.forEach(r => {
@@ -1177,6 +1200,68 @@ const Price = {
 };
 
 /* =====================================================================
+   FORSLAG TIL RESERVEDELE ved afkrydsning (kan slås til under Indstillinger)
+   ===================================================================== */
+const normModel = s => (s||'').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const STOP = new Set(['the','and','til','med','der','som','ikke','virker','skiftet','skift','ny','nyt','nye','renset','rens','fejl','den','det','har','paa','på','kan','fra','efter','knap','knapper']);
+const Suggest = {
+  words(text){ return [...new Set(String(text||'').toLowerCase().split(/[^a-zæøå0-9]+/).filter(w => w.length >= 3 && !STOP.has(w)))]; },
+  /* Jeres egne sedler: dele brugt på samme model, hvor fejlteksten deler ord */
+  fromHistory(n, i){
+    const words = this.words(n.rows[i].fejl), model = normModel(n.fields.model), score = new Map();
+    if (!words.length) return [];
+    for (const rec of cache.values()){
+      const o = rec.note; if (o.id === n.id || !o.nr) continue;
+      const sameModel = model && normModel(o.fields.model) === model;
+      for (const r of o.rows){
+        const pn = Price.partNo(r.mat); if (!pn) continue;
+        const ow = this.words(r.fejl); if (!ow.some(w => words.includes(w))) continue;
+        const e = score.get(pn) || { pn, n: 0, model: 0 }; e.n++; if (sameModel) e.model++; score.set(pn, e);
+      }
+    }
+    return [...score.values()].sort((a,b) => (b.model - a.model) || (b.n - a.n)).slice(0, 3);
+  },
+  /* Webshoppen: dele hvis navn/tags matcher fejlordene og som passer til modellen */
+  async fromShop(n, i){
+    const words = this.words(n.rows[i].fejl), model = normModel(n.fields.model); if (!words.length) return [];
+    const run = async withTags => {
+      const q = `query @inContext(country: DK, language: DA) { products(first: 25, query: ${JSON.stringify(words.slice(0,4).join(' OR '))}) { nodes { title availableForSale ${withTags ? 'tags' : ''} priceRange { minVariantPrice { amount currencyCode } } } } }`;
+      const token = LS.get('shopToken') || DEFAULT_SHOP_TOKEN;
+      const r = await fetch(`${SHOP}/api/2026-07/graphql.json`, { method:'POST', headers: Object.assign({ 'Content-Type':'application/json' }, token ? { 'X-Shopify-Storefront-Access-Token': token } : {}), body: JSON.stringify({ query: q }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); if (j.errors) throw new Error('gql'); return j.data.products.nodes;
+    };
+    let nodes; try { nodes = await run(true); } catch (_) { try { nodes = await run(false); } catch (e) { return []; } }
+    const out = [];
+    for (const p of nodes){
+      if (p.priceRange.minVariantPrice.currencyCode !== 'DKK') continue;
+      const pn = Price.partNo(p.title); if (!pn) continue;
+      const tags = (p.tags || []).map(normModel), fitsModel = !model || tags.includes(model) || normModel(p.title).includes(model);
+      const t = p.title.toLowerCase(), hits = words.filter(w => t.includes(w)).length;
+      out.push({ pn, title: p.title.split(/\s+-\s+/).slice(1).join(' - ') || p.title, pris: (parseFloat(p.priceRange.minVariantPrice.amount) / 1.25).toFixed(2).replace('.', ','), fits: fitsModel, hits, lager: p.availableForSale });
+    }
+    return out.sort((a,b) => (b.fits - a.fits) || (b.hits - a.hits)).filter(x => x.fits || out.every(y => !y.fits)).slice(0, 4);
+  },
+  async offer(n, i){
+    toast('Finder forslag…', 1500);
+    const [hist, shop] = await Promise.all([this.fromHistory(n, i), this.fromShop(n, i)]);
+    if (!Editor.cur || Editor.cur.id !== n.id || (n.rows[i].mat||'').trim()) return;
+    const opts = [], seen = new Set();
+    hist.forEach(h => { if (seen.has(h.pn)) return; seen.add(h.pn); const s = shop.find(x => x.pn === h.pn);
+      opts.push({ pn: h.pn, label: `${h.pn}${s ? ' · ' + s.title : ''} · brugt ${h.n}×${h.model ? ' på ' + n.fields.model : ''}` }); });
+    shop.forEach(s => { if (seen.has(s.pn)) return; seen.add(s.pn);
+      opts.push({ pn: s.pn, label: `${s.pn} · ${s.title} · ${s.pris} kr${s.lager === false ? ' (ikke på lager)' : ''}` }); });
+    if (!opts.length){ toast('Ingen forslag til "' + n.rows[i].fejl.slice(0, 30) + '"'); return; }
+    const pick = await dialog(`Hvad blev der gjort ved "${n.rows[i].fejl.trim().slice(0, 40)}"?`,
+      [...opts.slice(0, 5).map((o, k) => [o.label, k]), ['🧽 Ingen del (fx kun renset)', -1, false]], null, true);
+    if (pick === undefined || pick < 0 || !Editor.cur || Editor.cur.id !== n.id) return;
+    const r = n.rows[i]; r.mat = opts[pick].pn; if (!r.antal) r.antal = '1';
+    const row = $('rows').querySelectorAll('.row')[i];
+    row.querySelector('[data-k=mat]').value = r.mat; row.querySelector('[data-k=antal]').value = r.antal;
+    Editor.changed(); Price.apply(n.id, i);
+  }
+};
+
+/* =====================================================================
    STREGKODE-SCANNER (serienummer) – BarcodeDetector (Chrome/Android)
    ===================================================================== */
 const Scanner = {
@@ -1268,7 +1353,9 @@ const Editor = {
     rows.addEventListener('click', e => {
       const tk = e.target.closest('.tick');
       if (tk){ if (!this.cur || this.readOnly()) return; const rw = tk.closest('.row'), r = this.cur.rows[+rw.dataset.i];
-        r.done = !r.done; rw.classList.toggle('done', r.done); this.changed(); return; }
+        r.done = !r.done; rw.classList.toggle('done', r.done); this.changed();
+        if (r.done && LS.get('suggestParts', false) && !(r.mat||'').trim()) Suggest.offer(this.cur, +rw.dataset.i);
+        return; }
       const b = e.target.closest('button[data-d]'); if (!b || !this.cur || this.readOnly()) return;
       const i = +b.closest('.row').dataset.i, r = this.cur.rows[i];
       const v = parseNum(r.antal) + (+b.dataset.d); r.antal = v > 0 ? String(v) : '';
@@ -1559,6 +1646,7 @@ async function markTastet(id){
    ===================================================================== */
 function showSettings(){ show('vSettings'); renderSettings(); if (location.hash !== '#indstillinger') history.pushState({ v:'set' }, '', '#indstillinger'); }
 function renderSettings(){
+  $('sSuggest').checked = !!LS.get('suggestParts', false);
   $('sName').value = cfg.name; $('sKey').value = cfg.appKey; $('sBase').value = cfg.base; $('sShop').value = LS.get('shopToken') || DEFAULT_SHOP_TOKEN;
   $('sVer').textContent = `Version ${APP_VERSION} · ${cache.size} sedler på enheden`;
   const acc = LS.get('account'), card = $('dbxCard');
@@ -1588,6 +1676,7 @@ function renderSettings(){
   });
 }
 $('sName').addEventListener('input', () => LS.set('name', $('sName').value.trim()));
+$('sSuggest').addEventListener('change', () => LS.set('suggestParts', $('sSuggest').checked));
 $('bSaveAdv').addEventListener('click', () => {
   const k = $('sKey').value.trim(), b = $('sBase').value.trim(), st = $('sShop').value.trim();
   if (st !== (LS.get('shopToken') || DEFAULT_SHOP_TOKEN)){ LS.set('shopToken', st); Price.cache.clear(); }
