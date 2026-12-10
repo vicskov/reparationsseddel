@@ -270,14 +270,14 @@ small.mono{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);
 /* =====================================================================
    KONFIGURATION – udfyldes ved opsætning
    ===================================================================== */
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const DEFAULT_APP_KEY = 'cdlkzvwoo0vkdpl';                       // Dropbox App key
 const DEFAULT_BASE = '/Victor/DanskDJTeknik/Reparationssedler';        // mappe i Dropbox
 const OLD_DAYS = 14;
 const DEFAULT_SHOP_TOKEN = '';                    // Shopify Storefront API-nøgle (kun læseadgang til produkter)                              // advarsel når en åben seddel er ældre end dette
 
 /* ===================================================================== */
-const ROWS = 12, LW = 1000, ROW_H = 70, PEN_W = 760;   // logisk geometri (pen + PDF)
+const ROWS = 12, MAX_ROWS = 60, CONT_ROWS = 21, LW = 1000, ROW_H = 70, PEN_W = 760;   // logisk geometri (pen + PDF); flere linjer kommer automatisk
 const COLX = [0, 430, 760, 1000];
 const $ = id => document.getElementById(id);
 const MONTHS = ['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'];
@@ -587,18 +587,26 @@ function renderPage(n){
 
   const ty = by + bh + 30, availW = W-2*M, availH = H - ty - M;
   const headH = 56, LH = headH + ROWS*ROW_H;
-  const s = Math.min(availW/LW, availH/LH), tx = M + (availW - LW*s)/2;
-  g.save(); g.translate(tx, ty); g.scale(s, s);
+  const sc = Math.min(availW/LW, availH/LH), tx = M + (availW - LW*sc)/2;
+  g.save(); g.translate(tx, ty); g.scale(sc, sc);
+  drawRowsTable(g, blank ? null : n, 0, ROWS);
+  g.restore();
+  return c;
+}
+/* Tegner tabellen med linje start..start+count (header + rækker + streger) i logiske enheder */
+function drawRowsTable(g, n, start, count){
+  const headH = 56, LH = headH + count*ROW_H;
+  g.fillStyle = '#fff'; g.fillRect(0,0,LW,LH);
   g.fillStyle = '#eef2f6'; g.fillRect(0,0,LW,headH);
   g.strokeStyle = '#b9c2cc'; g.lineWidth = 1.2;
-  for (let i=0;i<=ROWS;i++){ const y = headH + i*ROW_H; g.beginPath(); g.moveTo(0,y); g.lineTo(LW,y); g.stroke(); }
+  for (let i=0;i<=count;i++){ const y = headH + i*ROW_H; g.beginPath(); g.moveTo(0,y); g.lineTo(LW,y); g.stroke(); }
   g.strokeStyle = '#8b97a3'; g.lineWidth = 2;
   [COLX[1], COLX[2]].forEach(x => { g.beginPath(); g.moveTo(x,0); g.lineTo(x,LH); g.stroke(); });
   g.fillStyle = '#4a5560'; g.font = '600 24px system-ui, sans-serif'; g.textBaseline = 'middle';
   ['Fejl / udført arbejde','Materialer · kr/stk ekskl. moms','Antal'].forEach((t,i) => g.fillText(fitText(g, t, COLX[i+1]-COLX[i]-24, 24, 15, 600), COLX[i]+14, headH/2));
-  if (!blank){
+  if (n){
     g.fillStyle = '#1b1f24';
-    n.rows.forEach((r,i) => {
+    n.rows.slice(start, start + count).forEach((r,i) => {
       const yc = headH + (i+0.5)*ROW_H;
       if (r.fejl && r.done){ g.save(); g.fillStyle = '#1e7a3c'; g.font = '700 30px system-ui, sans-serif'; g.fillText('✓', COLX[0]+10, yc); g.restore(); }
       if (r.fejl) drawWrapped(g, r.fejl, COLX[0] + (r.done ? 46 : 12), yc, COLX[1]-COLX[0]-(r.done ? 58 : 24), ROW_H - 8);
@@ -608,10 +616,28 @@ function renderPage(n){
       if (r.mat) g.fillText(fitText(g, r.mat, matW, 28, 16, 400), COLX[1]+12, yc);
       if (r.antal){ g.textAlign = 'center'; g.font = '600 32px system-ui, sans-serif'; g.fillText(r.antal, (COLX[2]+COLX[3])/2, yc); g.textAlign = 'left'; }
     });
-    g.save(); g.translate(0, headH); n.strokes.forEach(st => drawStroke(g, st)); g.restore();
+    g.save(); g.beginPath(); g.rect(0, headH, LW, count*ROW_H); g.clip();
+    g.translate(0, headH - start*ROW_H); n.strokes.forEach(st => drawStroke(g, st)); g.restore();
   }
   g.strokeStyle = '#8b97a3'; g.lineWidth = 2; g.strokeRect(0,0,LW,LH);
-  g.restore();
+}
+function lastUsedRow(n){
+  let last = -1;
+  n.rows.forEach((r, i) => { if ((r.fejl||'').trim() || (r.mat||'').trim() || r.antal) last = i; });
+  n.strokes.forEach(st => st.p.forEach(q => { last = Math.max(last, Math.floor(q[1] / ROW_H)); }));
+  return last;
+}
+/* Fortsættelsesside for sedler med mere end 12 linjer */
+function renderContPage(n, start){
+  const W = 1240, H = 1754, M = 60, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,W,H);
+  g.fillStyle = '#1b1f24'; g.font = '700 34px system-ui, sans-serif'; g.textBaseline = 'alphabetic';
+  g.fillText(`${fmtNr(n.nr)} – fortsat`, M, M+30);
+  g.font = '400 20px system-ui, sans-serif'; g.fillStyle = '#5d6874';
+  g.fillText(`${whoLabel(n)} · ${n.fields.model || ''} · SN ${n.fields.serienr || ''} · linje ${start+1}–${start+CONT_ROWS}`, M, M+66);
+  const ty = M + 96, availW = W-2*M, availH = H - ty - M, LH = 56 + CONT_ROWS*ROW_H;
+  const sc = Math.min(availW/LW, availH/LH);
+  g.save(); g.translate(M + (availW - LW*sc)/2, ty); g.scale(sc, sc); drawRowsTable(g, n, start, CONT_ROWS); g.restore();
   return c;
 }
 function buildPdf(pages){   // pages: [{ jpeg, w, h }]
@@ -654,6 +680,7 @@ async function renderPhotoPage(n){
 }
 async function makePdf(n){
   const c = renderPage(n), pages = [{ jpeg: await toJpeg(c), w: c.width, h: c.height }];
+  if (n){ const last = lastUsedRow(n); for (let st = ROWS; st <= last; st += CONT_ROWS){ const cc = renderContPage(n, st); pages.push({ jpeg: await toJpeg(cc), w: cc.width, h: cc.height }); } }
   if (n && n.photos && n.photos.length){ const pc = await renderPhotoPage(n); if (pc) pages.push({ jpeg: await toJpeg(pc), w: pc.width, h: pc.height }); }
   return buildPdf(pages);
 }
@@ -931,6 +958,7 @@ const Sync = {
 function mergeNotes(mine, theirs){
   const m = JSON.parse(JSON.stringify(mine));
   for (const k of Object.keys(m.fields)) if (!(m.fields[k]||'').trim() && (theirs.fields[k]||'').trim()) m.fields[k] = theirs.fields[k];
+  while (m.rows.length < (theirs.rows||[]).length) m.rows.push({ fejl:'', mat:'', antal:'', pris:'' });
   m.rows = m.rows.map((r, i) => { const t = (theirs.rows||[])[i] || {}; const usePris = r.pris ? r : t;
     return { fejl: r.fejl || t.fejl || '', mat: r.mat || t.mat || '', antal: r.antal || t.antal || '', pris: usePris.pris || '', prisAuto: usePris.prisAuto, prisTitel: usePris.prisTitel, done: !!(r.done || t.done) }; });
   const seen = new Set(m.strokes.map(x => JSON.stringify(x.p.slice(0,3))));
@@ -1202,14 +1230,24 @@ const Scanner = {
    ===================================================================== */
 const Editor = {
   cur: null, saveT: null, penSeen: LS.get('penSeen', false), tool: 'pen', undo: [], geo: null,
-  build(){
-    const rows = $('rows');
-    for (let i=0;i<ROWS;i++){
+  makeRow(i){
       const row = document.createElement('div'); row.className = 'row'; row.dataset.i = i;
       row.innerHTML = `<div class="fc"><button type="button" class="tick" aria-label="Kryds af"></button><textarea data-k="fejl" rows="2" autocomplete="off" spellcheck="true"></textarea></div><div class="matc"><input data-k="mat" autocomplete="off" autocapitalize="characters"><input data-k="pris" inputmode="decimal" placeholder=" " autocomplete="off" title="Stykpris ekskl. moms"></div>
         <div class="q"><button data-d="-1" aria-label="Minus">−</button><input data-k="antal" inputmode="numeric" autocomplete="off"><button data-d="1" aria-label="Plus">+</button></div>`;
-      rows.appendChild(row);
-    }
+      return row;
+  },
+  /* Sørg for at der er præcis k linjer i tabellen (og i sedlens data) */
+  ensureRows(k){
+    const rows = $('rows'), cur = rows.querySelectorAll('.row');
+    for (let i = cur.length; i < k; i++) rows.appendChild(this.makeRow(i));
+    for (let i = cur.length - 1; i >= k; i--) cur[i].remove();
+    if (this.cur) while (this.cur.rows.length < k) this.cur.rows.push({ fejl:'', mat:'', antal:'', pris:'' });
+    const ro = this.readOnly(); rows.querySelectorAll('input, textarea').forEach(el => el.disabled = ro);
+  },
+  rowCount(){ return $('rows').querySelectorAll('.row').length; },
+  build(){
+    const rows = $('rows');
+    this.ensureRows(ROWS);
     rows.addEventListener('input', e => {
       const inp = e.target.closest('input, textarea'); if (!inp || !this.cur) return;
       if (inp.tagName === 'TEXTAREA'){ if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\n+/g, ' '); this.growFejl(inp);
@@ -1218,6 +1256,7 @@ const Editor = {
       r[k] = inp.value;
       if (k === 'pris') r.prisAuto = false;
       if (k === 'mat') Price.queue(this.cur.id, i);
+      if (i === this.rowCount() - 1 && inp.value.trim() && this.rowCount() < MAX_ROWS){ this.ensureRows(this.rowCount() + 1); this.layout(); }
       this.changed();
     });
     rows.addEventListener('focusin', e => { const t = e.target; if (t.tagName === 'TEXTAREA'){ t.classList.add('open'); this.growFejl(t); } });
@@ -1290,6 +1329,9 @@ const Editor = {
     const n = this.cur;
     fieldIds.forEach(id => { $(id).value = n.fields[id] || ''; $(id).parentElement.classList.remove('missing'); });
     $('afventer').checked = !!n.afventer;
+    let lastTxt = -1; n.rows.forEach((r, i) => { if ((r.fejl||'').trim() || (r.mat||'').trim() || r.antal) lastTxt = i; });
+    const strokeRows = n.strokes.reduce((m, st) => Math.max(m, ...st.p.map(q => Math.floor(q[1] / ROW_H))), -1);
+    this.ensureRows(Math.min(MAX_ROWS, Math.max(ROWS, n.rows.length, lastTxt + 2, strokeRows + 1)));
     [...$('rows').querySelectorAll('.row')].forEach((row, i) => {
       const r = n.rows[i] || { fejl:'', mat:'', antal:'' };
       row.querySelector('[data-k=fejl]').value = r.fejl; row.querySelector('[data-k=mat]').value = r.mat; row.querySelector('[data-k=antal]').value = r.antal;
@@ -1449,7 +1491,7 @@ const Editor = {
     rows.querySelectorAll('.row').forEach(r => r.style.height = rowPx + 'px');
     const colPx = w * (COLX[3]-COLX[2]) / LW, btn = Math.round(Math.max(26, Math.min(42, rowPx - 10, colPx * 0.3)));
     rows.querySelectorAll('.q button').forEach(b => { b.style.width = btn+'px'; b.style.height = btn+'px'; b.style.fontSize = Math.round(btn*.6)+'px'; });
-    const cv = $('ink'), dpr = window.devicePixelRatio || 1, cw = w * PEN_W / LW, ch = rowPx * ROWS + ROWS;
+    const nRows = this.rowCount(), cv = $('ink'), dpr = window.devicePixelRatio || 1, cw = w * PEN_W / LW, ch = rowPx * nRows + nRows;
     cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr);
     this.geo = { sx: w / LW, sy: (rowPx + 1) / ROW_H, dpr };
     this.redraw();
